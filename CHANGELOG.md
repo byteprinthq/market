@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- Clicks in other extensions no longer use up the number of requests allowed here
+
 ## 1.0.2
 
 - Refusals from the server are in the language of the person, not always in English
