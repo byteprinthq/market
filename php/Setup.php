@@ -109,6 +109,11 @@ final readonly class Setup
         } elseif ($has('valheim_server.x86_64', 'valheim_server_Data')) {
             [$software, $why] = ['valheim', ['files']];
         }
+        // Folders and notes of earlier software stay behind after a change (.fabric, version_history.json). The server file does not lie,
+        // and the extension Versions has read it.
+        if ($software === null && ($is = self::serverFile($server)) !== null) {
+            [$software, $game, $why] = [$is['software'], $is['game'], ['jar']];
+        }
         if ($software === null && $has('version_history.json') && ($said = json_decode($node->text('version_history.json') ?? '', true)['currentVersion'] ?? null)) {
             [$software, $game] = self::history((string) $said, $has('purpur.yml'));
             $why = ['history'];
@@ -152,6 +157,23 @@ final readonly class Setup
 
         return ['software' => $software, 'game' => $game, 'world' => self::world($node), 'why' => $why,
             'plugins' => $software === 'rust' && ($node->stat('carbon')['folder'] ?? false) && ! isset($root['oxide']) ? 'carbon/plugins' : ''];
+    }
+
+    /** What the server file is, as far as Versions knows it. Null: not installed, not read yet, or software Market does not know. @return array{software: string, game: ?string}|null */
+    private static function serverFile(Server $server): ?array
+    {
+        if (! class_exists(\Versions\Running::class)) {
+            return null;
+        }
+        $now = rescue(fn (): ?array => app(\Versions\Running::class)->known($server), null, false);
+        $software = $now['software'] ?? null;
+        if (($now['state'] ?? null) !== 'known' || ! isset(self::SOFTWARE[$software])) {
+            return null;
+        }
+        // The number of a proxy is its own, not the one of a game.
+        $game = self::SOFTWARE[$software]['game'] === 'minecraft' && preg_match(self::VERSION, (string) $now['version']) ? (string) $now['version'] : null;
+
+        return ['software' => $software, 'game' => $game];
     }
 
     /** "git-Purpur-2062 (MC: 1.20.1)", "1.21.4-232-12d8fe0 (MC: 1.21.4)" @return array{?string, ?string} */

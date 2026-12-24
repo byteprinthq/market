@@ -44,6 +44,7 @@ setup() {
 }
 
 part units 300 unit.php
+part running 100 running.php
 part schedule 120 schedule.php
 part plans 300 plans.php
 part routes 900 routes.php

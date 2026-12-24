@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- After a change back from Fabric, Market no longer takes the server for a Fabric one. Where the extension Versions is installed, what the server file is counts, not folders left behind
+
 ## 1.0.0
 
 - With Plans: open per game and egg; limits for kinds, sources and file size.
