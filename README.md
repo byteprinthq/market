@@ -2,6 +2,8 @@
 
 Find, install, update and remove plugins, mods, modpacks, data packs and resource packs on the page of a server, and take back what went wrong.
 
+Made by [Zrzur](https://zrzur.com), part of [Byteprint](https://github.com/byteprinthq): extensions and a new look for Pterodactyl v2.
+
 ![The Market page: add-ons found for this server](art/page.webp)
 
 ## What you get
@@ -154,11 +156,14 @@ settings and pictures of Market go when it is removed. What was installed stays 
 
 Tests, inside a panel that has Market: `php tests/unit.php`, `php tests/routes.php`, `php tests/real.php` and `php tests/others.php` (ask the sources, and make servers of their own), `php tests/broken.php` (stops the work in the middle again and again).
 
-By Zrzur.
+## Made by Zrzur
+
+This is part of [Byteprint](https://github.com/byteprinthq), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
+Questions and wishes: the issues here, or the [Zrzur server](https://zrzur.cc/zrzur).
 
 ## Licence
 
-[PolyForm Perimeter 1.0.0](LICENSE). Copyright (c) 2026 Zrzur. In plain words (the licence itself is what counts):
+[PolyForm Perimeter 1.0.0](LICENSE). Copyright (c) 2026 [Zrzur](https://zrzur.com). In plain words (the licence itself is what counts):
 
 - You may use it for free, also on a panel you earn money with.
 - You may read the code, change it for yourself, and send changes back.
