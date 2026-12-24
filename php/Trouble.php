@@ -32,7 +32,7 @@ final class Trouble extends RuntimeException
         $key = "ext-market::ui.trouble.{$this->why}";
         $one = ($this->values['count'] ?? $this->values['wait'] ?? null) === 1 && trans()->has("{$key}_one") ? '_one' : '';
 
-        return (string) __($key.$one, $this->values);
+        return (string) __($key.$one, $this->values, request()->user()?->language);
     }
 
     /** Worth another try by itself in a moment. */

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Refusals from the server are in the language of the person, not always in English
+
 ## 1.0.1
 
 - After a change back from Fabric, Market no longer takes the server for a Fabric one. Where the extension Versions is installed, what the server file is counts, not folders left behind
