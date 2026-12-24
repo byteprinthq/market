@@ -1,0 +1,49 @@
+{
+  "id": "market",
+  "name": "Market",
+  "version": "1.0.0",
+  "author": "Zrzur",
+  "license": "PolyForm-Perimeter-1.0.0",
+  "icon": "art/icon.png",
+  "description": "Find, install, update and remove plugins, mods, modpacks, data packs and resource packs for a server.",
+  "provider": "Market\\MarketProvider",
+  "autoload": {
+    "Market\\": "php/"
+  },
+  "requires": {
+    "panel": "^2.0",
+    "php": "^8.3",
+    "sdk": "^2.0"
+  },
+  "ui": {
+    "entry": "dist/client.js",
+    "mode": "native",
+    "prefix": "market",
+    "screens": [
+      {
+        "id": "main",
+        "area": "server",
+        "path": "market",
+        "permission": [
+          "ext.market.view"
+        ],
+        "nav": {
+          "label": "Market",
+          "icon": "store",
+          "order": 45
+        },
+        "when": {
+          "runtime": true
+        }
+      }
+    ]
+  },
+  "keywords": [
+    "minecraft",
+    "plugins",
+    "mods",
+    "modpacks",
+    "modrinth",
+    "hangar"
+  ]
+}

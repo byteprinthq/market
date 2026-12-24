@@ -1,0 +1,11 @@
+# Changelog
+
+## 1.0.0
+
+- With Plans: open per game and egg; limits for kinds, sources and file size.
+- Plugins, mods, modpacks, data packs and resource packs from Modrinth, Hangar, SpigotMC, uMod, Thunderstore and CurseForge
+- Updates, switching off, removing, and taking changes back
+- Going back to an older version says so and warns; the list of changes says why something cannot be taken back; a restart asks first
+- A file is only fetched by the node from its last address, after every step of the way was checked; looking at the page changes nothing
+- Plural forms in every language, dates with the month in words, right to left on phones
+- Work in the background no longer lets the memory of the panel's queue grow from hour to hour

@@ -1,0 +1,199 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Market;
+
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Market\Sources\Modrinth;
+use Market\Sources\Sources;
+use Pterodactyl\Facades\Activity;
+use Pterodactyl\Models\Server;
+
+/** Everything that only looks: what the server is, what there is for it, and what one project says about itself. */
+final class BrowseController
+{
+    /** Asked by the menu of every server, so it neither asks the node nor anybody else. */
+    public function here(Request $request, Server $server): JsonResponse
+    {
+        return new JsonResponse(['here' => Guard::can($request, $server, 'view') && Setup::concerns($server)]);
+    }
+
+    public function start(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'view');
+        $setup = Setup::of($server);
+        $running = Change::query()->where('server_id', $server->id)->whereIn('status', [...Change::BUSY, 'review'])->latest('id')->first();
+
+        // What fits this server's software but the plan leaves out: said on the page, never just missing.
+        $all = Sources::for($setup);
+        $offered = Limits::offered($server, $all);
+
+        return new JsonResponse([
+            'barred' => [
+                'kinds' => array_values(array_diff($setup->types(), Limits::kinds($server))),
+                'sources' => array_values(array_column(array_filter($all, fn (array $one): bool => ! in_array($one['id'], Limits::sources($server), true)), 'name')),
+            ],
+            'setup' => ['types' => array_values(array_intersect($setup->types(), Limits::kinds($server)))] + $setup->toArray(), 'sources' => $offered,
+            'up_to' => Limits::mb($server),
+            'can' => array_combine($all = ['install', 'manage', 'packs'], array_map(fn (string $what): bool => Guard::can($request, $server, $what), $all)) + ['backup' => $request->user()->can('backup.create', $server) && $server->backup_limit > 0],
+            'change' => $running?->uuid,
+            'software' => array_map(fn (array $one): string => $one['label'], Setup::SOFTWARE),
+        ]);
+    }
+
+    public function games(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'view');
+
+        return new JsonResponse(['games' => Sources::on('modrinth') ? Modrinth::games() : []]);
+    }
+
+    public function choose(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'install');
+        $want = $request->validate(['software' => ['present', 'nullable', 'string', Rule::in(array_keys(Setup::SOFTWARE))], 'game' => ['present', 'nullable', 'string', 'regex:/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/D']]);
+        Setup::choose($server, $want['software'], $want['game']);
+        Activity::event('market:setup')->subject($server)->property(['software' => Setup::SOFTWARE[$want['software']]['label'] ?? '-', 'game' => $want['game'] ?? '-'])->log();
+
+        return new JsonResponse(['setup' => Setup::of($server)->toArray()]);
+    }
+
+    public function filters(Request $request, Server $server): JsonResponse
+    {
+        [$setup, $source, $type] = $this->from($request, $server);
+
+        return new JsonResponse($source->filters($setup, $type));
+    }
+
+    public function search(Request $request, Server $server): JsonResponse
+    {
+        [$setup, $source, $type] = $this->from($request, $server);
+        $want = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'sort' => ['nullable', 'string', 'in:relevance,downloads,updated,newest'], 'tag' => ['nullable', 'string', 'regex:/^[a-z0-9_+-]{1,40}$/D'], 'fitting' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1', 'max:500']]);
+        $found = $source->search($setup, $type, ['q' => trim($want['q'] ?? ''), 'sort' => $want['sort'] ?? 'relevance', 'tag' => $want['tag'] ?? '', 'fitting' => (bool) ($want['fitting'] ?? true), 'page' => (int) ($want['page'] ?? 1)]);
+        $here = $this->installed($server);
+
+        return new JsonResponse([
+            'hits' => array_values(array_map(fn (array $one): array => [...array_diff_key($one, ['games' => 1]), 'icon' => Page::picture($one['icon']), 'link' => Page::link($one['link']), 'here' => $here[$one['source'].':'.$one['id']] ?? null, 'range' => self::range($one['games'])], array_filter($found['hits'], fn (array $one): bool => ! Sources::blocked($one)))),
+            'total' => $found['total'], 'pages' => min(500, $found['pages']),
+        ]);
+    }
+
+    public function project(Request $request, Server $server): JsonResponse
+    {
+        [, $source] = $this->from($request, $server);
+        $one = $source->project($this->id($request));
+        abort_if(Sources::blocked($one), 404);
+
+        return new JsonResponse([
+            ...$one, 'icon' => Page::picture($one['icon']), 'link' => Page::link($one['link']), 'body' => Page::tree($one['body']), 'range' => self::range($one['games']),
+            'licence' => ['name' => $one['licence']['name'], 'link' => Page::open($one['licence']['link'])], 'links' => array_filter(array_map(Page::open(...), $one['links'])),
+            'gallery' => array_map(fn (array $shot): array => ['src' => Page::picture($shot['url']), 'title' => $shot['title']], $one['gallery']),
+            'here' => $this->installed($server)[$one['source'].':'.$one['id']] ?? null,
+        ]);
+    }
+
+    public function versions(Request $request, Server $server): JsonResponse
+    {
+        [$setup, $source, $type] = $this->from($request, $server);
+        $all = $source->versions($this->id($request), $setup, $type, $request->boolean('fitting', true));
+
+        return new JsonResponse(['more' => count($all) > 100, 'versions' => array_map(fn (array $one): array => $this->brief($one, $setup, $type), array_slice($all, 0, 100))]);
+    }
+
+    public function version(Request $request, Server $server): JsonResponse
+    {
+        [$setup, $source, $type] = $this->from($request, $server);
+        $one = $source->version($this->id($request), $this->id($request, 'version'), $setup, $type);
+
+        return new JsonResponse($this->brief($one, $setup, $type) + ['changes' => Page::tree($one['changes']), 'needs' => array_map(fn (array $need): array => $need + ['name' => $this->called($need)], array_slice(array_values(array_filter($one['needs'], fn (array $need): bool => $need['kind'] !== 'inside')), 0, 20))]);
+    }
+
+    public function changes(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'view');
+        $all = Change::query()->with('user')->where('server_id', $server->id)->latest('id')->limit(50)->get();
+
+        return new JsonResponse(['changes' => $all->map(fn (Change $change): array => self::show($change, $server, $request))]);
+    }
+
+    public function change(Request $request, Server $server, string $change): JsonResponse
+    {
+        Guard::let($request, $server, 'view');
+
+        return new JsonResponse(self::show(self::find($server, $change), $server, $request));
+    }
+
+    public static function find(Server $server, string $uuid): Change
+    {
+        return Change::query()->where('server_id', $server->id)->where('uuid', $uuid)->firstOrFail();
+    }
+
+    /** @return array<string, mixed> */
+    public static function show(Change $change, Server $server, Request $request): array
+    {
+        $about = $change->toShow();
+        $about['may'] = Guard::can($request, $server, Guard::forKind($change->kind));
+
+        return $about;
+    }
+
+    /** @return array{Setup, Sources\Source, string} */
+    private function from(Request $request, Server $server): array
+    {
+        Guard::let($request, $server, 'view');
+        $want = $request->validate(['source' => ['required', 'string', Rule::in(array_keys(Sources::ALL))], 'type' => ['required', 'string', 'in:plugin,mod,modpack,datapack,resourcepack']]);
+        $source = Sources::get($want['source']);
+        Limits::check($server, $want['source'], $want['type']);
+        $setup = Setup::of($server);
+        if (! in_array($want['type'], $source->types($setup), true)) {
+            throw new Trouble('kind');
+        }
+
+        return [$setup, $source, $want['type']];
+    }
+
+    private function id(Request $request, string $name = 'id'): string
+    {
+        return $request->validate([$name => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9][\w.+ -]*$/D']])[$name];
+    }
+
+    /** What we know to be installed, from the last look at the folders. @return array<string, string> version by source:project */
+    private function installed(Server $server): array
+    {
+        $folders = (new Shelf($server, Setup::of($server), new Node($server)))->folders();
+
+        return Known::query()->where('server_id', $server->id)->whereNotNull('origin')->get()->filter(fn (Known $row): bool => in_array(Node::parent($row->path), $folders, true))->mapWithKeys(fn (Known $row): array => [$row->origin['source'].':'.$row->origin['project'] => $row->origin['number']])->all();
+    }
+
+    private function called(array $need): string
+    {
+        if ($need['title'] !== '' || $need['id'] === null) {
+            return $need['title'];
+        }
+        try {
+            return Sources::get($need['source'])->project($need['id'])['title'];
+        } catch (Trouble) {
+            return $need['id'];
+        }
+    }
+
+    private function brief(array $one, Setup $setup, string $type): array
+    {
+        return ['id' => $one['id'], 'number' => $one['number'], 'name' => $one['name'], 'date' => $one['date'], 'channel' => $one['channel'], 'loaders' => $one['loaders'], 'range' => self::range($one['games']), 'downloads' => $one['downloads'],
+            'size' => $one['file']['size'] ?? null, 'file' => ($one['file']['unpack'] ?? false) ? null : ($one['file']['name'] ?? null), 'away' => Page::open($one['away']), 'fits' => $setup->fits($one, $type)];
+    }
+
+    /** "1.20.1, 1.20.2, 1.20.4, 26.4" says less than "1.20.1 to 26.4". Only releases. @param list<string> $games */
+    public static function range(array $games): string
+    {
+        $games = array_values(preg_grep('/^\d+\.\d+(\.\d+)?$/', $games) ?: []);
+        usort($games, version_compare(...));
+
+        return match (count($games)) {
+            0 => '', 1 => $games[0], default => $games[0].' - '.end($games)
+        };
+    }
+}

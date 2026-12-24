@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "games": [
+    "minecraft-java",
+    "minecraft-proxy",
+    "rust",
+    "valheim"
+  ],
+  "closing": "stays",
+  "limits": {
+    "kinds": {
+      "type": "choices",
+      "of": [
+        "plugin",
+        "mod",
+        "modpack",
+        "datapack",
+        "resourcepack"
+      ],
+      "default": [
+        "plugin",
+        "mod",
+        "modpack",
+        "datapack",
+        "resourcepack"
+      ]
+    },
+    "sources": {
+      "type": "choices",
+      "of": [
+        "modrinth",
+        "hangar",
+        "spiget",
+        "curseforge",
+        "umod",
+        "thunderstore"
+      ],
+      "default": [
+        "modrinth",
+        "hangar",
+        "spiget",
+        "curseforge",
+        "umod",
+        "thunderstore"
+      ]
+    },
+    "size": {
+      "type": "number",
+      "min": 0,
+      "max": 10000,
+      "default": 0,
+      "none": 0,
+      "unit": "MB"
+    }
+  }
+}

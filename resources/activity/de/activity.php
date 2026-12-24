@@ -1,0 +1,16 @@
+<?php
+
+return [
+    'market' => [
+        'install' => 'Mit Market installiert: :names',
+        'update' => 'Mit Market aktualisiert: :names',
+        'older' => 'Ältere Version mit Market installiert: :names',
+        'remove' => 'Mit Market entfernt: :names',
+        'on' => 'Mit Market eingeschaltet: :names',
+        'off' => 'Mit Market ausgeschaltet: :names',
+        'pack' => 'Modpack :names mit Market installiert',
+        'undo' => 'Änderung von Market zurückgenommen: :names',
+        'setup' => 'Market gesagt, dass dieser Server mit :software :game läuft',
+        'failed' => 'Market konnte :name nicht abschließen: :reason',
+    ],
+];

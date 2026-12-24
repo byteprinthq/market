@@ -1,0 +1,208 @@
+import { Button, Dialog, Input, NamedIcon, PanelLink, Switch, usePanelLocation } from '@pterodactyl/sdk';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useApi, useAsk, usePlace, useStartChange, type HereFile, type Installed as Here, type Kind, type Start, type Wanted } from './api';
+import { Dot, Nothing, Out, Picture, Problem, useFormat, useTrouble, Waiting } from './parts';
+import { PlanDialog } from './Plan';
+import { useWords } from './words';
+
+const nameOf = (file: HereFile) => file.origin?.title || file.about?.name || file.name.replace(/\.disabled$/, '');
+
+export default function Installed({ start }: { start: Start }) {
+    const { t } = useWords();
+    const api = useApi();
+    const client = useQueryClient();
+    const here = useAsk<Here>('/installed', undefined, { stale: 20_000 });
+    const unread = here.data?.unread ?? 0;
+    const tidy = here.data?.tidy ?? false;
+    const [, go] = usePlace();
+    const updates = useAsk<{ updates: Record<string, { id: string; number: string }> }>('/updates', undefined, { stale: 600_000, enabled: here.data !== undefined && unread === 0 && here.data.files.length > 0 });
+    const [reading, setReading] = useState<unknown>(null);
+    const [wanted, setWanted] = useState<Wanted[] | null>(null);
+    const [filter, setFilter] = useState('');
+    const [again, setAgain] = useState(false);
+    const asked = useRef(false);
+
+    // Files nobody has read yet are read bit by bit, and the list fills itself.
+    useEffect(() => {
+        if (!tidy || asked.current || reading) return;
+        asked.current = true;
+        api.send('post', '/identify')
+            .then(() => client.invalidateQueries({ queryKey: ['market', api.uuid, '/installed'] }))
+            .catch(setReading)
+            .finally(() => (asked.current = false));
+    }, [tidy, here.dataUpdatedAt, reading]);
+
+    if (here.isPending) return <Waiting rows={6} />;
+    if (here.error) return <Problem error={here.error} again={() => void here.refetch()} />;
+
+    const found = updates.data?.updates ?? {};
+    const files = here.data.files;
+    const shown = files.filter((file) => `${nameOf(file)} ${file.name}`.toLowerCase().includes(filter.trim().toLowerCase()));
+    const want = (file: HereFile): Wanted => ({ source: file.origin!.source, project: file.origin!.project, version: found[file.path].id, type: file.type });
+    const ready = files.filter((file) => found[file.path] && file.origin && !file.off);
+    const check = async () => {
+        setAgain(true);
+        try {
+            client.setQueryData(['market', api.uuid, '/updates', null], await api.get('/updates', { again: 1 }));
+        } catch {
+            void updates.refetch();
+        }
+        setAgain(false);
+    };
+
+    return (
+        <section className='market-installed'>
+            {files.length > 0 && (
+                <div className='market-bar'>
+                    <p role='status'>
+                        {unread > 0 && !tidy ? t('not_read', { count: unread }) : unread > 0 && !reading ? t('reading', { count: unread }) : updates.isFetching || again ? t('checking') : ready.length > 0 ? t('updates_there', { count: ready.length }) : updates.error || reading ? t('not_checked') : t('all_new')}
+                    </p>
+                    <div className='market-bar-acts'>
+                        {files.length > 8 && <Input type='search' value={filter} onChange={(event) => setFilter(event.currentTarget.value)} placeholder={t('filter')} aria-label={t('filter')} />}
+                        {(start.can.install || start.can.manage || start.can.packs) && (
+                            <Button isSecondary size='small' disabled={again || unread > 0} onClick={() => (reading ? setReading(null) : void check())}>
+                                {t('check_again')}
+                            </Button>
+                        )}
+                        {start.can.install && ready.length > 0 && (
+                            <Button size='small' onClick={() => setWanted(ready.slice(0, 30).map(want))}>
+                                {t('update_all')}
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            )}
+            {reading !== null && <Problem error={reading} again={() => setReading(null)} />}
+            {files.length === 0 && !here.data.resourcepack ? (
+                <Nothing title={t('empty')} text={start.sources.length === 0 && start.barred.kinds.length + start.barred.sources.length > 0 ? t('closed_all') : t('empty_text', { folder: start.setup.folder ?? 'datapacks' })}>
+                    <Button disabled={start.sources.length === 0} onClick={() => go({})}>
+                        {t('look_around')}
+                    </Button>
+                </Nothing>
+            ) : (
+                <>
+                    {(['plugin', 'mod', 'datapack'] as Kind[]).map((type) => {
+                        const some = shown.filter((file) => file.type === type).sort((a, b) => Number(!!found[b.path]) - Number(!!found[a.path]) || nameOf(a).localeCompare(nameOf(b)));
+                        return some.length === 0 ? null : (
+                            <div key={type} className='market-group'>
+                                {(new Set(files.map((file) => file.type)).size > 1 || here.data.resourcepack) && <h3>{t(`kinds.${type}`)}</h3>}
+                                <ul>
+                                    {some.map((file) => (
+                                        <Row key={file.path} file={file} update={found[file.path]?.number} may={start.can} onUpdate={() => setWanted([want(file)])} />
+                                    ))}
+                                </ul>
+                            </div>
+                        );
+                    })}
+                    {shown.length === 0 && files.length > 0 && <Nothing title={t('none')} />}
+                    {here.data.resourcepack && <Pack pack={here.data.resourcepack} may={start.can.manage} />}
+                </>
+            )}
+            {wanted && <PlanDialog wanted={wanted} onClose={() => setWanted(null)} />}
+        </section>
+    );
+}
+
+function Row({ file, update, may, onUpdate }: { file: HereFile; update?: string; may: Start['can']; onUpdate: () => void }) {
+    const { t } = useWords();
+    const format = useFormat();
+    const { params } = usePanelLocation();
+    const trouble = useTrouble();
+    const [asking, setAsking] = useState(false);
+    const turn = useStartChange<{ path: string; on: boolean }>('post', () => '/switch');
+    const remove = useStartChange<{ paths: string[] }>('post', () => '/remove', () => setAsking(false));
+    const name = nameOf(file);
+    const number = file.origin?.number || file.about?.version;
+
+    return (
+        <li className='market-file' data-off={file.off}>
+            <Picture src={file.origin?.icon ?? null} size={40} />
+            <div className='market-file-words'>
+                <h4 translate='no'>
+                    {file.origin ? (
+                        <PanelLink destination={{ extension: 'market', screen: 'main', params: { id: params.id ?? '' }, search: { source: file.origin.source, type: file.type, project: file.origin.project } }}>{name}</PanelLink>
+                    ) : (
+                        name
+                    )}
+                    {number && <bdi className='market-number'>{number}</bdi>}
+                    {file.off && !may.manage && <span className='market-off'>{t('off')}</span>}
+                </h4>
+                <p className='market-facts'>
+                    <bdi className='market-file-name'>{file.name}</bdi>
+                    {file.size !== null && <span>{format.size(file.size)}</span>}
+                    {!file.read ? <span>{t('unread')}</span> : !file.origin && !file.folder && <span>{t('unknown')}</span>}
+                </p>
+                {(turn.error || remove.error) && (
+                    <p className='market-error' role='alert'>
+                        {trouble(turn.error ?? remove.error)}
+                    </p>
+                )}
+            </div>
+            <div className='market-file-acts'>
+                {update && !file.off && (
+                    <>
+                        <span className='market-new'>
+                            <Dot tone='busy' /> <bdi>{update}</bdi>
+                        </span>
+                        {may.install && (
+                            <Button size='small' aria-label={`${t('update')}: ${name}`} onClick={onUpdate}>
+                                {t('update')}
+                            </Button>
+                        )}
+                    </>
+                )}
+                {may.manage && !file.folder && (
+                    <span className='market-switch'>
+                        <span aria-hidden>{t((turn.isPending ? file.off : !file.off) ? 'on' : 'off')}</span>
+                        <Switch checked={turn.isPending ? file.off : !file.off} disabled={turn.isPending} onChange={(on) => turn.mutate({ path: file.path, on })} aria-label={t('use', { name })} />
+                    </span>
+                )}
+                {may.manage && (
+                    <button type='button' className='market-icon-button' aria-label={t('remove_name', { name })} title={t('remove')} onClick={() => setAsking(true)}>
+                        <NamedIcon name='trash-2' size={17} aria-hidden />
+                    </button>
+                )}
+            </div>
+            <Dialog.Confirm open={asking} onClose={() => setAsking(false)} title={t('remove_title', { name })} confirm={t('remove')} pending={remove.isPending} onConfirmed={() => remove.mutate({ paths: [file.path] })}>
+                <span className='market-ask'>{t('remove_text')}</span>
+            </Dialog.Confirm>
+        </li>
+    );
+}
+
+function Pack({ pack, may }: { pack: { title: string; url: string }; may: boolean }) {
+    const { t } = useWords();
+    const trouble = useTrouble();
+    const remove = useStartChange<{ resourcepack: boolean }>('post', () => '/remove');
+
+    return (
+        <div className='market-group'>
+            <h3>{t('kinds.resourcepack')}</h3>
+            <ul>
+                <li className='market-file'>
+                    <Picture src={null} size={40} />
+                    <div className='market-file-words'>
+                        <h4>{pack.title}</h4>
+                        <p className='market-facts'>
+                            <span>{t('resourcepack_text')}</span>
+                            {pack.url && <Out href={pack.url}>{t('file')}</Out>}
+                        </p>
+                        {remove.error && (
+                            <p className='market-error' role='alert'>
+                                {trouble(remove.error)}
+                            </p>
+                        )}
+                    </div>
+                    {may && (
+                        <div className='market-file-acts'>
+                            <button type='button' className='market-icon-button' disabled={remove.isPending} aria-label={t('remove_name', { name: pack.title })} title={t('remove')} onClick={() => remove.mutate({ resourcepack: true })}>
+                                <NamedIcon name='trash-2' size={17} aria-hidden />
+                            </button>
+                        </div>
+                    )}
+                </li>
+            </ul>
+        </div>
+    );
+}
