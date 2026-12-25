@@ -31,6 +31,9 @@ final class ManageController
             'unread' => count(array_filter($files, fn (array $one): bool => ! $one['read'])),
             'resourcepack' => $this->resourcepack($server, $node),
             'restart' => $this->restart($server, $node),
+            // Goes along when it is known, so nobody has to ask a second time.
+            'updates' => array_any($files, fn (array $one): bool => ! $one['read']) || ($known = $shelf->updatesKnown()) === null ? null : (object) $known,
+            'setup' => Setup::of($server, $node)->key(),
         ]);
     }
 

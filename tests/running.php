@@ -25,6 +25,10 @@ if (! class_exists(Versions\Running::class)) {
 
 $eggs = app(Versions\Eggs::class);
 $server = Server::query()->with('egg')->get()->first(fn (Server $one): bool => $eggs->jar($one->startup, $one->egg, $one) !== null);
+if ($server === null) { // none here starts from a file right now: one is told so, only in memory
+    $server = Server::query()->with('egg')->firstOrFail();
+    $server->startup = 'java -jar server.jar';
+}
 $jar = $eggs->jar($server->startup, $server->egg, $server);
 $facts = ['size' => 1000, 'modified' => '2026-12-24T12:00:00Z'];
 $key = 'versions:jar:'.hash('sha256', $server->uuid.$jar.$facts['size'].$facts['modified']);

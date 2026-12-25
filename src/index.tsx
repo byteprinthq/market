@@ -1,7 +1,17 @@
 import './styles.css';
+import { useEffect } from 'react';
 import { definePterodactylExtension, http, type ScreenContext } from '@pterodactyl/sdk';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQueryClient, useSuspenseQuery, type QueryClient } from '@tanstack/react-query';
+import { ahead } from './ahead';
+import { askEarly, patient, startOptions } from './api';
 import { useOpen, useSaid } from './plans';
+import { wordsOfReader } from './words';
+
+/** The page and its words, at the same time. */
+const page = () => Promise.all([import('./Page'), wordsOfReader()]).then(([one]) => one);
+
+/** The server whose menu stands there now, when Market has something for it. */
+let now: { client: QueryClient; uuid: string } | null = null;
 
 /** The menu shows Market only where it has something for the server (Setup::concerns). */
 function useIsHere({ server }: ScreenContext): boolean {
@@ -14,14 +24,33 @@ function useIsHere({ server }: ScreenContext): boolean {
     const { data } = useSuspenseQuery({
         queryKey: ['market', uuid, '/here', asks],
         queryFn: async () => (uuid && asks ? (await http.get<{ here: boolean }>(`/api/client/servers/${uuid}/extensions/market/here`)).data.here : false),
+        // Nothing to ask: known at once. Otherwise the whole page would wait for this answer and be drawn again.
+        initialData: uuid && asks ? undefined : false,
         staleTime: 600_000,
-        retry: false,
+        ...patient,
     });
-    return open && (said?.here ?? data);
+    const here = open && (said?.here ?? data);
+    const client = useQueryClient();
+    useEffect(() => {
+        now = here && uuid ? { client, uuid } : null;
+    }, [here, uuid, client]);
+
+    return here;
 }
 
 export default definePterodactylExtension({
     setup({ screens }) {
-        screens.register('main', () => import('./Page'), { visible: useIsHere });
+        screens.register('main', page, { visible: useIsHere });
+        const { pathname, search } = window.location;
+        const at = /^\/server\/([\w-]+)\/market\/?$/.exec(pathname)?.[1];
+        // An address with something special in it is read by the page itself.
+        if (at && !search.includes('%22')) {
+            void page().catch(() => undefined);
+            askEarly(at, Object.fromEntries(new URLSearchParams(search)));
+        }
+        ahead(/^\/server\/[\w-]+\/market$/, () => {
+            void page().catch(() => undefined);
+            if (now) void now.client.prefetchQuery(startOptions(now.client, now.uuid, {}));
+        });
     },
 });

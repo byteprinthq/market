@@ -1,15 +1,17 @@
 import { Button, httpErrorToHuman, NamedIcon } from '@pterodactyl/sdk';
 import { useState, type ReactNode } from 'react';
-import type { Rich } from './api';
+import { away, type Rich } from './api';
+import { usePicture } from './pictures';
 import { useWords } from './words';
 
 /** A picture of a project. The place is kept free from the start, and a missing one is no hole. */
-export function Picture({ src, size = 44 }: { src: string | null; size?: number }) {
+export function Picture({ src: from, size = 44 }: { src: string | null; size?: number }) {
     const [broken, setBroken] = useState<string | null>(null);
+    const src = usePicture(from, 'small');
 
     return (
         <span className='market-picture' style={{ width: size, height: size }} aria-hidden>
-            {src && broken !== src ? <img src={src} alt='' width={size} height={size} loading='lazy' decoding='async' onError={() => setBroken(src)} /> : <NamedIcon name='package' size={size * 0.62} strokeWidth={1.5} />}
+            {src && broken !== src ? <img src={src} alt='' width={size} height={size} decoding='async' onError={() => setBroken(src)} /> : <NamedIcon name='package' size={size * 0.62} strokeWidth={1.5} />}
         </span>
     );
 }
@@ -46,9 +48,9 @@ export function useTrouble() {
     const { t } = useWords();
 
     return (error: unknown): string => {
-        const failed = error as { isAxiosError?: boolean; response?: { data?: { trouble?: string; values?: Values } } } | null;
+        const failed = error as { isAxiosError?: boolean; response?: { status?: number; data?: { trouble?: string; values?: Values } } } | null;
         const data = failed?.response?.data;
-        if (failed?.isAxiosError && !failed.response) return t('trouble.offline');
+        if (failed?.isAxiosError && (!failed.response || away(failed.response))) return t('trouble.offline');
         return data?.trouble ? t(`trouble.${data.trouble}`, counted(data.values)) : httpErrorToHuman(error);
     };
 }
@@ -121,6 +123,13 @@ export function Nothing({ title, text, children }: { title: string; text?: strin
 
 const known = new Set(['p', 'hr', 'br', 'strong', 'em', 'u', 's', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'thead', 'tbody', 'tr', 'th', 'td', 'details', 'summary', 'sub', 'sup', 'kbd', 'h3', 'h4', 'h5', 'h6', 'div']);
 
+/** A picture an author shows. Nothing stands there until it is known whether it can be had. */
+export function Shot({ src: from, alt }: { src: string; alt: string }) {
+    const src = usePicture(from, 'wide');
+
+    return src ? <img src={src} alt={alt} loading='lazy' decoding='async' onError={(event) => (event.currentTarget.hidden = true)} /> : null;
+}
+
 /** What an author wrote. Every element is made here, by name; nothing is put in as HTML. */
 export function Text({ of }: { of: Rich[] }) {
     return (
@@ -140,7 +149,7 @@ function draw(part: Rich, at: number): ReactNode {
             </a>
         );
     }
-    if (part.t === 'img') return <img key={at} src={part.a?.src} alt={part.a?.alt ?? ''} loading='lazy' decoding='async' onError={(event) => (event.currentTarget.hidden = true)} />;
+    if (part.t === 'img') return <Shot key={at} src={part.a?.src ?? ''} alt={part.a?.alt ?? ''} />;
     if (part.t === 'table') {
         return (
             <div key={at} className='market-table'>

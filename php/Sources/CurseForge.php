@@ -29,9 +29,14 @@ final class CurseForge implements Source
         }));
     }
 
+    public function sorts(): array
+    {
+        return ['relevance', 'downloads', 'updated', 'newest'];
+    }
+
     public function filters(Setup $setup, string $type): array
     {
-        return ['sorts' => ['relevance', 'downloads', 'updated', 'newest'], 'tags' => []];
+        return ['sorts' => $this->sorts(), 'tags' => []];
     }
 
     public function search(Setup $setup, string $type, array $want): array
@@ -40,7 +45,7 @@ final class CurseForge implements Source
             'gameId' => 432, 'classId' => self::SECTIONS[$type] ?? 6, 'searchFilter' => $want['q'], 'pageSize' => 20, 'index' => ($want['page'] - 1) * 20, 'sortOrder' => 'desc',
             'sortField' => ['downloads' => 6, 'updated' => 3, 'newest' => 11][$want['sort']] ?? 2,
             'gameVersion' => $want['fitting'] ? $setup->game : null, 'modLoaderType' => $want['fitting'] && $type === 'mod' ? $this->loader($setup) : null,
-        ], 5);
+        ], 5, Sources::keep($want));
         $total = (int) ($answer['pagination']['totalCount'] ?? 0);
 
         return ['hits' => array_map(fn (array $one): array => $this->hit($one, $type) + ['fits' => $want['fitting'] ? 'yes' : 'unknown'], $answer['data'] ?? []), 'total' => $total, 'pages' => (int) ceil(min(10000, $total) / 20)];
@@ -85,9 +90,9 @@ final class CurseForge implements Source
         return ctype_digit($id) ? $id : throw new Trouble('gone', ['name' => 'CurseForge']);
     }
 
-    private function ask(string $path, array $query = [], int $minutes = 10): array
+    private function ask(string $path, array $query = [], int $minutes = 10, int $keep = 60): array
     {
-        return Ask::json('curseforge', self::AT.$path, $query, $minutes, ['x-api-key' => (string) Extensions::settings('market')->get('curseforge_key', '')]);
+        return Ask::json('curseforge', self::AT.$path, $query, $minutes, ['x-api-key' => (string) Extensions::settings('market')->get('curseforge_key', '')], keep: $keep);
     }
 
     private function hit(array $one, string $type): array

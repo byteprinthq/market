@@ -1,7 +1,7 @@
 import { Button, Checkbox, Dialog, ProgressBar, useSendServerPower, useServerPermission } from '@pterodactyl/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { deed, isBusy, useApi, useAsk, useRefresh, useStartChange, type Change, type Installed, type Start } from './api';
+import { deed, isBusy, useApi, useAsk, useRefresh, useStartChange, useInstalled, type Change, type Start } from './api';
 import { counted, Dot, Problem, useFormat, useTrouble } from './parts';
 import { VersionsLink } from './Page';
 import { useWords } from './words';
@@ -15,7 +15,7 @@ export default function Running({ start }: { start: Start }) {
     const mark = ['market', api.uuid, 'current'];
     const current = useAskCurrent(start.change);
     const change = useAsk<Change>(`/changes/${current}`, undefined, { enabled: !!current, stale: 0, every: (data) => (!data || isBusy(data) ? 1200 : false) });
-    const here = useAsk<Installed>('/installed', undefined, { stale: 20_000 });
+    const here = useInstalled();
     const status = change.data?.status;
     const before = useRef(status);
 

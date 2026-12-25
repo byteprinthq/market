@@ -32,14 +32,21 @@ final class Sources
         return new (self::ALL[$name][1]);
     }
 
-    /** @return list<array{id: string, name: string, types: list<string>}> */
+    /** The first page of a list is what everybody sees first: it is kept for a day. What somebody typed is not. @param array{q: string, page: int} $want @return int minutes */
+    public static function keep(array $want): int
+    {
+        return $want['q'] === '' && $want['page'] === 1 ? 1440 : 60;
+    }
+
+    /** @return list<array{id: string, name: string, types: list<string>, sorts: list<string>}> */
     public static function for(Setup $setup): array
     {
         $found = [];
         foreach (self::ALL as $id => [$name, $class]) {
-            $types = self::on($id) ? (new $class)->types($setup) : [];
+            $source = new $class;
+            $types = self::on($id) ? $source->types($setup) : [];
             if ($types !== []) {
-                $found[] = ['id' => $id, 'name' => $name, 'types' => $types];
+                $found[] = ['id' => $id, 'name' => $name, 'types' => $types, 'sorts' => $source->sorts()];
             }
         }
 

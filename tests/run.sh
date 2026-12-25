@@ -47,6 +47,7 @@ part units 300 unit.php
 part running 100 running.php
 part schedule 120 schedule.php
 part plans 300 plans.php
+part first 200 first.php
 part routes 900 routes.php
 # These install real things from the sources.
 if docker exec "$box" timeout 30 curl -fsS -o /dev/null https://api.modrinth.com/ 2>/dev/null; then

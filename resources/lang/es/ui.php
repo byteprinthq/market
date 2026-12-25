@@ -38,6 +38,7 @@ return [
     'about_it' => 'Descripción',
     'versions' => 'Versiones',
     'pictures' => 'Imágenes',
+    'text_coming' => 'La descripción está en camino',
     'no_text' => 'El autor no ha escrito una descripción.',
     'on_source' => 'Página en :name',
     'to_page' => 'Abrir la página',

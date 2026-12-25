@@ -17,13 +17,18 @@ final class Modrinth implements Source
         return $setup->about()['game'] === 'minecraft' || $setup->about()['game'] === 'proxy' ? $setup->types() : [];
     }
 
+    public function sorts(): array
+    {
+        return ['relevance', 'downloads', 'updated', 'newest'];
+    }
+
     public function filters(Setup $setup, string $type): array
     {
         // Modrinth keeps the subjects of plugins and data packs in one list with those of mods.
         $group = in_array($type, ['plugin', 'datapack'], true) ? 'mod' : $type;
-        $tags = array_filter(Ask::json('modrinth', self::AT.'/tag/category', minutes: 1440), fn (array $tag): bool => $tag['project_type'] === $group && $tag['header'] === 'categories');
+        $tags = array_filter(Ask::json('modrinth', self::AT.'/tag/category', minutes: 1440, keep: 10080), fn (array $tag): bool => $tag['project_type'] === $group && $tag['header'] === 'categories');
 
-        return ['sorts' => ['relevance', 'downloads', 'updated', 'newest'], 'tags' => array_values(array_column($tags, 'name'))];
+        return ['sorts' => $this->sorts(), 'tags' => array_values(array_column($tags, 'name'))];
     }
 
     public function search(Setup $setup, string $type, array $want): array
@@ -47,7 +52,7 @@ final class Modrinth implements Source
         $answer = Ask::json('modrinth', self::AT.'/search', [
             'query' => $want['q'], 'limit' => 20, 'offset' => ($want['page'] - 1) * 20, 'index' => $want['sort'],
             'facets' => json_encode($facets, JSON_UNESCAPED_SLASHES),
-        ], 5);
+        ], 5, keep: Sources::keep($want));
 
         return [
             'hits' => array_map(fn (array $one): array => $this->hit($one, $type) + ['fits' => $setup->fits(['games' => $one['versions'] ?? [], 'loaders' => $type === 'resourcepack' ? [] : ($one['categories'] ?? [])], $type)], $answer['hits'] ?? []),

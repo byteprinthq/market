@@ -52,9 +52,35 @@ final readonly class Setup
     public static function of(Server $server, ?Node $node = null): self
     {
         $chosen = Extensions::settings('market')->forServer($server)->get('setup', []);
-        $found = Cache::remember("market:setup:{$server->id}", 60, fn (): array => self::look($server, $node ?? new Node($server)));
+        $found = Cache::remember("market:setup:{$server->id}", 60, function () use ($server, $node): array {
+            $found = self::look($server, $node ?? new Node($server));
+            Cache::put("market:setup-before:{$server->id}", $found, 86400);
+
+            return $found;
+        });
 
         return self::settle($found, is_array($chosen) ? $chosen : []);
+    }
+
+    /**
+     * For the first look at the page: what the last look found is said at once, without asking the node. The list of what is installed, asked at the
+     * same moment, looks again and says when it is something else now (key()).
+     */
+    public static function soon(Server $server): self
+    {
+        $before = Cache::get("market:setup:{$server->id}") ?? Cache::get("market:setup-before:{$server->id}");
+        if (! is_array($before)) {
+            return self::of($server);
+        }
+        $chosen = Extensions::settings('market')->forServer($server)->get('setup', []);
+
+        return self::settle($before, is_array($chosen) ? $chosen : []);
+    }
+
+    /** Two of them are the same when this is. */
+    public function key(): string
+    {
+        return hash('xxh3', (string) json_encode($this->toArray()));
     }
 
     public static function choose(Server $server, ?string $software, ?string $game): void
@@ -66,6 +92,7 @@ final readonly class Setup
     public static function forget(Server $server): void
     {
         Cache::forget("market:setup:{$server->id}");
+        Cache::forget("market:setup-before:{$server->id}");
     }
 
     /** May the page be there at all? Answered from the database alone, because every page of a server asks. */

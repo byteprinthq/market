@@ -38,6 +38,7 @@ return [
     'about_it' => 'الوصف',
     'versions' => 'الإصدارات',
     'pictures' => 'الصور',
+    'text_coming' => 'الوصف في الطريق إليك',
     'no_text' => 'لم يكتب المؤلف وصفًا.',
     'on_source' => 'الصفحة على :name',
     'to_page' => 'فتح الصفحة',

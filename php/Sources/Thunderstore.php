@@ -21,14 +21,19 @@ final class Thunderstore implements Source
     /** Programs for the computer of a player, listed there as if they were mods. */
     private const array PROGRAMS = ['ebkr-r2modman', 'Kesomannen-GaleModManager'];
 
+    public function sorts(): array
+    {
+        return ['downloads', 'updated', 'newest'];
+    }
+
     public function filters(Setup $setup, string $type): array
     {
-        return ['sorts' => ['downloads', 'updated', 'newest'], 'tags' => []];
+        return ['sorts' => $this->sorts(), 'tags' => []];
     }
 
     public function search(Setup $setup, string $type, array $want): array
     {
-        $answer = Ask::json('thunderstore', self::AT.'/cyberstorm/listing/valheim/', ['q' => $want['q'], 'page' => $want['page'], 'ordering' => ['updated' => 'last-updated', 'newest' => 'newest'][$want['sort']] ?? 'most-downloaded'], 10);
+        $answer = Ask::json('thunderstore', self::AT.'/cyberstorm/listing/valheim/', ['q' => $want['q'], 'page' => $want['page'], 'ordering' => ['updated' => 'last-updated', 'newest' => 'newest'][$want['sort']] ?? 'most-downloaded'], 10, keep: Sources::keep($want));
 
         return [
             'hits' => array_values(array_map(fn (array $one): array => $this->hit($one['namespace'], $one['name'], [

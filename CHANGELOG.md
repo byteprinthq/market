@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.5
+
+- The page stands at once: what the server is, the filters and the first list come in one answer instead of four that waited for each other
+- What a source said before is shown right away and renewed behind it; a source that takes long no longer holds up the page
+- All pictures of a list are asked for in one go, made small once, and from then on given out by the web server without starting the panel
+- The words of the page are part of it and no longer asked for
+- The page is fetched while the pointer rests on its place in the menu, and whoever comes back sees the last list at once
+- The page of a project begins with what the list already said, and the rest is on its way as soon as the pointer rests on its name; while a slow source is still sending the description, the page says so
+- When the panel is away for a moment, the page asks again by itself instead of giving up with an English message
+
 ## 1.0.4
 
 - Every page of the panel starts faster: the addresses of Market are only read when somebody asks for them

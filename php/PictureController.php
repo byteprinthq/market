@@ -4,36 +4,31 @@ declare(strict_types=1);
 
 namespace Market;
 
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\Rule;
 
 /** Pictures of projects, fetched by the panel and kept for a week. The visitor's browser never asks another site. */
 final class PictureController
 {
     private const array KINDS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml'];
 
+    /** One picture by itself: what cannot be made small, or the first time. */
     public function __invoke(Request $request): Response
     {
         $address = $request->query('of');
-        $by = $request->query('by');
-        abort_unless(is_string($address) && is_string($by) && hash_equals(Page::sign($address), $by), 404);
+        abort_unless(self::signed($address, $request->query('by')), 404);
 
-        $path = self::folder().'/'.hash('sha256', $address);
-        if (! is_file($path)) {
-            try {
-                $answer = Outside::get($address, ['Accept' => 'image/*'], 10, 6 * 1024 * 1024);
-            } catch (Trouble) {
-                // The page shows its own drawing instead; asking again at once would only be rude.
-                return new Response('', 404, ['Cache-Control' => 'private, max-age=600']);
-            }
-            File::put($path, $answer->body(), true);
+        try {
+            $path = Originals::one($address);
+        } catch (Trouble) {
+            // The page shows its own drawing instead; asking again at once would only be rude.
+            return new Response('', 404, ['Cache-Control' => 'private, max-age=600']);
         }
-        $kind = (string) mime_content_type($path);
-        if ($kind === 'text/plain' || $kind === 'text/html' || $kind === 'text/xml') {
-            $kind = preg_match('/^\s*(<\?xml[^>]*>\s*)?(<!--.*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/s', (string) file_get_contents($path, length: 4096)) ? 'image/svg+xml' : $kind;
-        }
-        if (! in_array($kind, self::KINDS, true)) {
+        $kind = self::kind($path);
+        if ($kind === null) {
             File::put($path, '');
             abort(404);
         }
@@ -48,10 +43,33 @@ final class PictureController
         ]);
     }
 
-    public static function folder(): string
+    /** All pictures of a page in one question. {of, by, size} each; the answer says for each where it lies now, null to ask for it by itself, false for none. */
+    public function many(Request $request): JsonResponse
     {
-        File::ensureDirectoryExists($folder = storage_path('app/private/market/pictures'), 0770);
+        $want = $request->validate(['pictures' => ['required', 'array', 'list', 'max:40'], 'pictures.*.of' => ['required', 'string', 'max:1500'], 'pictures.*.by' => ['required', 'string', 'size:32'], 'pictures.*.size' => ['required', 'string', Rule::in(array_keys(Thumbs::WIDTHS))]])['pictures'];
+        $sizes = [];
+        foreach ($want as $one) {
+            abort_unless(self::signed($one['of'], $one['by']), 404);
+            $sizes[$one['of']] = $one['size'];
+        }
+        $made = Thumbs::make($sizes);
 
-        return $folder;
+        return new JsonResponse(['pictures' => array_map(fn (array $one): string|false|null => array_key_exists($one['of'], $made) ? $made[$one['of']] : false, $want)]);
+    }
+
+    private static function signed(mixed $address, mixed $by): bool
+    {
+        return is_string($address) && is_string($by) && hash_equals(Page::sign($address), $by);
+    }
+
+    /** What a file is, from what is in it. Null for everything that is no picture. */
+    public static function kind(string $path): ?string
+    {
+        $kind = (string) mime_content_type($path);
+        if ($kind === 'text/plain' || $kind === 'text/html' || $kind === 'text/xml') {
+            $kind = preg_match('/^\s*(<\?xml[^>]*>\s*)?(<!--.*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/s', (string) file_get_contents($path, length: 4096)) ? 'image/svg+xml' : $kind;
+        }
+
+        return in_array($kind, self::KINDS, true) ? $kind : null;
     }
 }

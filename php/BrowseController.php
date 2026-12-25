@@ -6,8 +6,10 @@ namespace Market;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Market\Sources\Modrinth;
+use Market\Sources\Source;
 use Market\Sources\Sources;
 use Pterodactyl\Facades\Activity;
 use Pterodactyl\Models\Server;
@@ -15,6 +17,9 @@ use Pterodactyl\Models\Server;
 /** Everything that only looks: what the server is, what there is for it, and what one project says about itself. */
 final class BrowseController
 {
+    /** What a list can be asked for, besides source and kind. */
+    private const array WANTED = ['q' => ['nullable', 'string', 'max:100'], 'sort' => ['nullable', 'string', 'in:relevance,downloads,updated,newest'], 'tag' => ['nullable', 'string', 'regex:/^[a-z0-9_+-]{1,40}$/D'], 'fitting' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1', 'max:500']];
+
     /** Asked by the menu of every server, so it neither asks the node nor anybody else. */
     public function here(Request $request, Server $server): JsonResponse
     {
@@ -24,7 +29,7 @@ final class BrowseController
     public function start(Request $request, Server $server): JsonResponse
     {
         Guard::let($request, $server, 'view');
-        $setup = Setup::of($server);
+        $setup = Setup::soon($server);
         $running = Change::query()->where('server_id', $server->id)->whereIn('status', [...Change::BUSY, 'review'])->latest('id')->first();
 
         // What fits this server's software but the plan leaves out: said on the page, never just missing.
@@ -40,6 +45,8 @@ final class BrowseController
             'up_to' => Limits::mb($server),
             'can' => array_combine($all = ['install', 'manage', 'packs'], array_map(fn (string $what): bool => Guard::can($request, $server, $what), $all)) + ['backup' => $request->user()->can('backup.create', $server) && $server->backup_limit > 0],
             'change' => $running?->uuid,
+            'seen' => $setup->key(),
+            'first' => $this->first($request, $server, $setup, $offered, $setup->types()),
             'software' => array_map(fn (array $one): string => $one['label'], Setup::SOFTWARE),
         ]);
     }
@@ -65,33 +72,74 @@ final class BrowseController
     {
         [$setup, $source, $type] = $this->from($request, $server);
 
-        return new JsonResponse($source->filters($setup, $type));
+        return new JsonResponse(Ask::gently(fn (): array => $source->filters($setup, $type)));
     }
 
     public function search(Request $request, Server $server): JsonResponse
     {
         [$setup, $source, $type] = $this->from($request, $server);
-        $want = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'sort' => ['nullable', 'string', 'in:relevance,downloads,updated,newest'], 'tag' => ['nullable', 'string', 'regex:/^[a-z0-9_+-]{1,40}$/D'], 'fitting' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1', 'max:500']]);
-        $found = $source->search($setup, $type, ['q' => trim($want['q'] ?? ''), 'sort' => $want['sort'] ?? 'relevance', 'tag' => $want['tag'] ?? '', 'fitting' => (bool) ($want['fitting'] ?? true), 'page' => (int) ($want['page'] ?? 1)]);
-        $here = $this->installed($server);
 
-        return new JsonResponse([
+        return new JsonResponse(Ask::gently(fn (): array => $this->found($server, $setup, $source, $type, $request->validate(self::WANTED))));
+    }
+
+    /**
+     * What the page shows first, in the same answer as the page itself: the list for what stands in the address, as far as we know it without asking anybody.
+     * Whatever is missing or not allowed here is left out, and the page asks for it by itself and hears why.
+     *
+     * @param  list<array{id: string, types: list<string>, sorts: list<string>}>  $offered
+     * @param  list<string>  $types
+     * @return array{ask: array<string, mixed>, filters: array<string, mixed>|null, found: array<string, mixed>|null}|null
+     */
+    private function first(Request $request, Server $server, Setup $setup, array $offered, array $types): ?array
+    {
+        $said = Validator::make($request->query(), self::WANTED + ['type' => ['nullable', 'string'], 'source' => ['nullable', 'string'], 'all' => ['nullable', 'boolean']]);
+        if ($request->hasAny(['tab', 'project']) || $said->fails()) {
+            return null;
+        }
+        $want = $said->validated();
+        // The same choice as in src/Browse.tsx, choice(): what is asked for if it is there, or else what comes first.
+        $types = array_values(array_filter($types, fn (string $type): bool => array_any($offered, fn (array $one): bool => in_array($type, $one['types'], true))));
+        $type = in_array($want['type'] ?? '', $types, true) ? $want['type'] : ($types[0] ?? null);
+        $from = array_values(array_filter($offered, fn (array $one): bool => in_array($type, $one['types'], true)));
+        $one = array_find($from, fn (array $one): bool => $one['id'] === ($want['source'] ?? '')) ?? $from[0] ?? null;
+        if ($type === null || $one === null) {
+            return null;
+        }
+        $ask = ['source' => $one['id'], 'type' => $type, 'q' => $want['q'] ?? '', 'sort' => in_array($want['sort'] ?? '', $one['sorts'], true) ? $want['sort'] : $one['sorts'][0], 'tag' => $want['tag'] ?? '', 'fitting' => ($want['all'] ?? false) ? 0 : 1, 'page' => (int) ($want['page'] ?? 1)];
+        $known = function (callable $say): ?array {
+            try {
+                return Ask::gently($say, now: true);
+            } catch (Trouble) {
+                return null;
+            }
+        };
+
+        return ['ask' => $ask, 'filters' => $known(fn (): array => Sources::get($one['id'])->filters($setup, $type)), 'found' => $known(fn (): array => $this->found($server, $setup, Sources::get($one['id']), $type, $ask))];
+    }
+
+    /** @param array<string, mixed> $want @return array<string, mixed> */
+    private function found(Server $server, Setup $setup, Source $source, string $type, array $want): array
+    {
+        $found = $source->search($setup, $type, ['q' => trim($want['q'] ?? ''), 'sort' => $want['sort'] ?? 'relevance', 'tag' => $want['tag'] ?? '', 'fitting' => (bool) ($want['fitting'] ?? true), 'page' => (int) ($want['page'] ?? 1)]);
+        $here = $this->installed($server, $setup);
+
+        return [
             'hits' => array_values(array_map(fn (array $one): array => [...array_diff_key($one, ['games' => 1]), 'icon' => Page::picture($one['icon']), 'link' => Page::link($one['link']), 'here' => $here[$one['source'].':'.$one['id']] ?? null, 'range' => self::range($one['games'])], array_filter($found['hits'], fn (array $one): bool => ! Sources::blocked($one)))),
             'total' => $found['total'], 'pages' => min(500, $found['pages']),
-        ]);
+        ];
     }
 
     public function project(Request $request, Server $server): JsonResponse
     {
-        [, $source] = $this->from($request, $server);
-        $one = $source->project($this->id($request));
+        [$setup, $source] = $this->from($request, $server);
+        $one = Ask::gently(fn (): array => $source->project($this->id($request)));
         abort_if(Sources::blocked($one), 404);
 
         return new JsonResponse([
             ...$one, 'icon' => Page::picture($one['icon']), 'link' => Page::link($one['link']), 'body' => Page::tree($one['body']), 'range' => self::range($one['games']),
             'licence' => ['name' => $one['licence']['name'], 'link' => Page::open($one['licence']['link'])], 'links' => array_filter(array_map(Page::open(...), $one['links'])),
-            'gallery' => array_map(fn (array $shot): array => ['src' => Page::picture($shot['url']), 'title' => $shot['title']], $one['gallery']),
-            'here' => $this->installed($server)[$one['source'].':'.$one['id']] ?? null,
+            'gallery' => array_map(fn (array $shot): array => ['src' => Page::picture($shot['url'], 'wide'), 'title' => $shot['title']], $one['gallery']),
+            'here' => $this->installed($server, $setup)[$one['source'].':'.$one['id']] ?? null,
         ]);
     }
 
@@ -161,9 +209,9 @@ final class BrowseController
     }
 
     /** What we know to be installed, from the last look at the folders. @return array<string, string> version by source:project */
-    private function installed(Server $server): array
+    private function installed(Server $server, Setup $setup): array
     {
-        $folders = (new Shelf($server, Setup::of($server), new Node($server)))->folders();
+        $folders = (new Shelf($server, $setup, new Node($server)))->folders();
 
         return Known::query()->where('server_id', $server->id)->whereNotNull('origin')->get()->filter(fn (Known $row): bool => in_array(Node::parent($row->path), $folders, true))->mapWithKeys(fn (Known $row): array => [$row->origin['source'].':'.$row->origin['project'] => $row->origin['number']])->all();
     }

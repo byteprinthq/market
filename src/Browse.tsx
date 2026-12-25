@@ -1,6 +1,6 @@
 import { Badge, Button, Input, NamedIcon, Select, Switch } from '@pterodactyl/sdk';
 import { useEffect, useState } from 'react';
-import { useAsk, usePlace, type Hit, type Kind, type Place, type Start } from './api';
+import { useAsk, usePlace, useSoon, type Filters, type Found, type Hit, type Kind, type Place, type Start } from './api';
 import { Install } from './Plan';
 import { Dot, Nothing, Out, Picture, Problem, Segments, useFormat, Waiting } from './parts';
 import { useWords } from './words';
@@ -23,10 +23,10 @@ export default function Browse({ start }: { start: Start }) {
     const barred = [...start.barred.kinds.map((kind) => t(`kinds.${kind}`)), ...start.barred.sources];
     const [text, setText] = useState(place.q ?? '');
     const page = place.page ?? 1;
-    const filters = useAsk<{ sorts: string[]; tags: string[] }>('/filters', { source, type }, { stale: 3_600_000 });
-    const sorts = filters.data?.sorts ?? [];
+    const filters = useAsk<Filters>('/filters', { source, type }, { stale: 3_600_000 });
+    const sorts = start.sources.find((one) => one.id === source)?.sorts ?? [];
     const sort = place.sort && sorts.includes(place.sort) ? place.sort : (sorts[0] ?? 'relevance');
-    const found = useAsk<{ hits: Hit[]; total: number; pages: number }>('/search', { source, type, q: place.q ?? '', sort, tag: place.tag ?? '', fitting: place.all ? 0 : 1, page }, { keep: true, enabled: filters.data !== undefined || filters.error !== null, stale: 300_000 });
+    const found = useAsk<Found>('/search', { source, type, q: place.q ?? '', sort, tag: place.tag ?? '', fitting: place.all ? 0 : 1, page }, { keep: true, stale: 300_000 });
     const types = start.setup.types.filter((one) => start.sources.some((from) => from.types.includes(one)));
     const sources = start.sources.filter((one) => one.types.includes(type));
 
@@ -98,7 +98,7 @@ export default function Browse({ start }: { start: Start }) {
                     </p>
                     <ul className='market-hits' data-old={found.isPlaceholderData}>
                         {found.data.hits.map((hit) => (
-                            <Card key={`${hit.source}:${hit.id}`} hit={hit} may={type === 'modpack' ? start.can.packs : start.can.install} onOpen={() => go({ ...place, type, source, project: hit.id })} />
+                            <Card key={`${hit.source}:${hit.id}`} hit={hit} type={type} may={type === 'modpack' ? start.can.packs : start.can.install} onOpen={() => go({ ...place, type, source, project: hit.id })} />
                         ))}
                     </ul>
                     <Pages page={page} pages={found.data.pages} onChange={(next) => go({ ...place, page: next === 1 ? undefined : next })} />
@@ -110,16 +110,17 @@ export default function Browse({ start }: { start: Start }) {
 
 export const tagName = (tag: string) => tag.replace(/[-_]/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase());
 
-function Card({ hit, may, onOpen }: { hit: Hit; may: boolean; onOpen: () => void }) {
+function Card({ hit, type, may, onOpen }: { hit: Hit; type: Kind; may: boolean; onOpen: () => void }) {
     const { t } = useWords();
     const format = useFormat();
+    const soon = useSoon({ source: hit.source, type, id: hit.id });
 
     return (
         <li className='market-hit'>
             <Picture src={hit.icon} size={48} />
             <div className='market-hit-words'>
                 <h3>
-                    <button type='button' translate='no' className='market-hit-open' onClick={onOpen}>
+                    <button type='button' translate='no' className='market-hit-open' onClick={onOpen} {...soon}>
                         {hit.title}
                     </button>
                     {hit.author && <span className='market-hit-author' translate='no'>{hit.author}</span>}

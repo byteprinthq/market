@@ -109,7 +109,7 @@ final class Page
                 return [];
             }
 
-            return $src === null ? [] : [['t' => 'img', 'a' => ['src' => self::picture($src), 'alt' => mb_substr($one->getAttribute('alt'), 0, 200)]]];
+            return $src === null ? [] : [['t' => 'img', 'a' => ['src' => self::picture($src, 'wide'), 'alt' => mb_substr($one->getAttribute('alt'), 0, 200)]]];
         }
         $inside = $this->children($one, $depth + 1);
         if (! in_array($name, self::KNOWN, true)) {
@@ -152,12 +152,12 @@ final class Page
         return strlen($address) < 1500 && preg_match('#^https?://[\p{L}\p{N}.-]+(:\d+)?([/?\#][^\s"<>\\\\]*)?$#iu', $address) ? $address : null;
     }
 
-    /** Pictures come through the panel. The signature makes sure that it only fetches addresses it has given out itself. */
-    public static function picture(?string $address): ?string
+    /** Pictures come through the panel. The signature makes sure that it only fetches addresses it has given out itself. What was made small before has its file. */
+    public static function picture(?string $address, string $size = 'small'): ?string
     {
         $address = self::link($address === null ? null : (string) preg_replace('/^http:/i', 'https:', $address));
 
-        return $address === null ? null : '/extensions/market/picture?'.http_build_query(['of' => $address, 'by' => self::sign($address)]);
+        return $address === null ? null : Thumbs::ready($address, $size) ?? '/extensions/market/picture?'.http_build_query(['of' => $address, 'by' => self::sign($address)]);
     }
 
     public static function sign(string $address): string

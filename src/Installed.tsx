@@ -1,7 +1,7 @@
 import { Button, Dialog, Input, NamedIcon, PanelLink, Switch, usePanelLocation } from '@pterodactyl/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { useApi, useAsk, usePlace, useStartChange, type HereFile, type Installed as Here, type Kind, type Start, type Wanted } from './api';
+import { useApi, useAsk, useInstalled, usePlace, useStartChange, type HereFile, type Kind, type Start, type Updates, type Wanted } from './api';
 import { Dot, Nothing, Out, Picture, Problem, useFormat, useTrouble, Waiting } from './parts';
 import { PlanDialog } from './Plan';
 import { useWords } from './words';
@@ -12,11 +12,11 @@ export default function Installed({ start }: { start: Start }) {
     const { t } = useWords();
     const api = useApi();
     const client = useQueryClient();
-    const here = useAsk<Here>('/installed', undefined, { stale: 20_000 });
+    const here = useInstalled();
     const unread = here.data?.unread ?? 0;
     const tidy = here.data?.tidy ?? false;
     const [, go] = usePlace();
-    const updates = useAsk<{ updates: Record<string, { id: string; number: string }> }>('/updates', undefined, { stale: 600_000, enabled: here.data !== undefined && unread === 0 && here.data.files.length > 0 });
+    const updates = useAsk<Updates>('/updates', undefined, { stale: 600_000, enabled: here.data !== undefined && unread === 0 && here.data.files.length > 0 });
     const [reading, setReading] = useState<unknown>(null);
     const [wanted, setWanted] = useState<Wanted[] | null>(null);
     const [filter, setFilter] = useState('');

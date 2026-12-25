@@ -38,6 +38,7 @@ return [
     'about_it' => '介绍',
     'versions' => '版本',
     'pictures' => '图片',
+    'text_coming' => '介绍正在加载',
     'no_text' => '作者没有填写介绍。',
     'on_source' => '在 :name 上查看',
     'to_page' => '打开页面',

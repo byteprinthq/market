@@ -38,6 +38,7 @@ return [
     'about_it' => 'Description',
     'versions' => 'Versions',
     'pictures' => 'Pictures',
+    'text_coming' => 'The description is on its way',
     'no_text' => 'The author has not written a description.',
     'on_source' => 'Page on :name',
     'to_page' => 'Open the page',

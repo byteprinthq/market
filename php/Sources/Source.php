@@ -20,6 +20,9 @@ interface Source
     /** @return list<string> kinds of things it has for this server */
     public function types(Setup $setup): array;
 
+    /** The orders its lists can have, the usual one first. Known without asking it. @return list<string> */
+    public function sorts(): array;
+
     /** @return array{sorts: list<string>, tags: list<string>} */
     public function filters(Setup $setup, string $type): array;
 

@@ -17,9 +17,14 @@ final class Hangar implements Source
         return isset($setup->about()['platform']) ? ['plugin'] : [];
     }
 
+    public function sorts(): array
+    {
+        return ['relevance', 'downloads', 'updated', 'newest'];
+    }
+
     public function filters(Setup $setup, string $type): array
     {
-        return ['sorts' => ['relevance', 'downloads', 'updated', 'newest'], 'tags' => ['admin_tools', 'chat', 'dev_tools', 'economy', 'gameplay', 'games', 'protection', 'role_playing', 'world_management', 'misc']];
+        return ['sorts' => $this->sorts(), 'tags' => ['admin_tools', 'chat', 'dev_tools', 'economy', 'gameplay', 'games', 'protection', 'role_playing', 'world_management', 'misc']];
     }
 
     public function search(Setup $setup, string $type, array $want): array
@@ -29,7 +34,7 @@ final class Hangar implements Source
             'q' => $want['q'], 'limit' => 20, 'offset' => ($want['page'] - 1) * 20, 'platform' => $platform, 'category' => $want['tag'],
             'version' => $want['fitting'] && $platform === 'PAPER' ? $setup->game : null,
             'sort' => ['relevance' => $want['q'] === '' ? '-downloads' : null, 'downloads' => '-downloads', 'updated' => '-updated', 'newest' => '-newest'][$want['sort']] ?? null,
-        ], 5);
+        ], 5, keep: Sources::keep($want));
         $total = (int) ($answer['pagination']['count'] ?? 0);
 
         return ['hits' => array_map(fn (array $one): array => $this->hit($one, $platform) + ['fits' => $platform === 'PAPER' ? $setup->fits(['games' => $one['supportedPlatforms'][$platform] ?? [], 'loaders' => []], $type) : 'yes'], $answer['result'] ?? []), 'total' => $total, 'pages' => (int) ceil($total / 20)];

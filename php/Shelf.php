@@ -194,12 +194,23 @@ final class Shelf
     /** @return array<string, array{id: string, number: string}> the newer version by path */
     public function updates(bool $again = false): array
     {
-        $key = "market:updates:{$this->server->id}:".md5(json_encode([Limits::sources($this->server), Limits::kinds($this->server), $this->setup->toArray(), Known::query()->where('server_id', $this->server->id)->orderBy('id')->pluck('sha1', 'path')]) ?: '');
+        $key = $this->key();
         if ($again) {
             Cache::forget($key);
         }
 
         return Cache::remember($key, 1800, fn (): array => $this->newer());
+    }
+
+    /** The same without asking anybody: null when it is not known now. @return array<string, array{id: string, number: string}>|null */
+    public function updatesKnown(): ?array
+    {
+        return Cache::get($this->key());
+    }
+
+    private function key(): string
+    {
+        return "market:updates:{$this->server->id}:".md5(json_encode([Limits::sources($this->server), Limits::kinds($this->server), $this->setup->toArray(), Known::query()->where('server_id', $this->server->id)->orderBy('id')->pluck('sha1', 'path')]) ?: '');
     }
 
     private function newer(): array

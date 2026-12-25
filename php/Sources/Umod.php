@@ -17,16 +17,21 @@ final class Umod implements Source
         return $setup->about()['game'] === 'rust' ? ['plugin'] : [];
     }
 
+    public function sorts(): array
+    {
+        return ['downloads', 'updated', 'newest'];
+    }
+
     public function filters(Setup $setup, string $type): array
     {
-        return ['sorts' => ['downloads', 'updated', 'newest'], 'tags' => []];
+        return ['sorts' => $this->sorts(), 'tags' => []];
     }
 
     public function search(Setup $setup, string $type, array $want): array
     {
         $answer = Ask::json('umod', self::AT.'/search.json', [
             'query' => $want['q'], 'page' => $want['page'], 'sort' => ['updated' => 'latest_release_at', 'newest' => 'published_at'][$want['sort']] ?? 'downloads', 'sortdir' => 'desc', 'categories[0]' => 'rust',
-        ], 15);
+        ], 15, keep: Sources::keep($want));
 
         return ['hits' => array_map(fn (array $one): array => $this->hit($one) + ['fits' => 'yes'], $answer['data'] ?? []), 'total' => (int) ($answer['total'] ?? 0), 'pages' => (int) ($answer['last_page'] ?? 1)];
     }

@@ -33,6 +33,7 @@ final class TidyCommand extends Command
         }
         Change::query()->where('kept', false)->whereNotIn('status', Change::BUSY)->where('updated_at', '<', now()->subDays(180))->delete();
 
+        Thumbs::tidy((bool) $this->option('all'));
         // Nothing is created here: this may run as another user than the panel, whose folder it would then be.
         $size = 0;
         $folder = storage_path('app/private/market/pictures');

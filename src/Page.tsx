@@ -1,7 +1,7 @@
 import { Button, Dialog, NamedIcon, PageHeading, PanelLink, resolvePanelDestination, Select, ServerContentBlock, usePanelLocation } from '@pterodactyl/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useApi, useAsk, usePlace, useRefresh, type Installed as Here, type Setup, type Start } from './api';
+import { useApi, useAsk, useInstalled, usePlace, useRefresh, useSameServer, useStart, type Setup, type Start, type Updates } from './api';
 import Browse from './Browse';
 import Changes from './Changes';
 import Installed from './Installed';
@@ -13,7 +13,7 @@ import { useWords } from './words';
 export default function Page() {
     const { t, silent } = useWords();
     const [place] = usePlace();
-    const start = useAsk<Start>('/', undefined, { stale: 30_000 });
+    const start = useStart();
     const [choosing, setChoosing] = useState(false);
     const setup = start.data?.setup;
 
@@ -79,8 +79,9 @@ function Tabs() {
     const { t } = useWords();
     const [place] = usePlace();
     const { params } = usePanelLocation();
-    const here = useAsk<Here>('/installed', undefined, { stale: 20_000 });
-    const updates = useAsk<{ updates: Record<string, unknown> }>('/updates', undefined, { stale: 600_000, enabled: here.data !== undefined && here.data.unread === 0 && here.data.files.length > 0 });
+    const here = useInstalled();
+    useSameServer(here.data, here.dataUpdatedAt);
+    const updates = useAsk<Updates>('/updates', undefined, { stale: 600_000, enabled: here.data !== undefined && here.data.unread === 0 && here.data.files.length > 0 });
     const waiting = Object.keys(updates.data?.updates ?? {}).length;
     const tabs = [
         { id: undefined, name: t('tabs.browse') },

@@ -20,9 +20,14 @@ final class Spiget implements Source
         return ($setup->about()['store'] ?? '') === 'spigot' ? ['plugin'] : [];
     }
 
+    public function sorts(): array
+    {
+        return ['downloads', 'updated', 'newest'];
+    }
+
     public function filters(Setup $setup, string $type): array
     {
-        return ['sorts' => ['downloads', 'updated', 'newest'], 'tags' => []];
+        return ['sorts' => $this->sorts(), 'tags' => []];
     }
 
     public function search(Setup $setup, string $type, array $want): array
@@ -30,7 +35,7 @@ final class Spiget implements Source
         $answer = Ask::full('spiget', self::AT.($want['q'] === '' ? '/resources/free' : '/search/resources/'.rawurlencode($want['q'])), [
             'size' => 20, 'page' => $want['page'], 'fields' => self::FIELDS, 'field' => $want['q'] === '' ? null : 'name',
             'sort' => ['updated' => '-updateDate', 'newest' => '-releaseDate'][$want['sort']] ?? '-downloads',
-        ], 10);
+        ], 10, keep: Sources::keep($want));
 
         return [
             'hits' => array_map(fn (array $one): array => $this->hit($one) + ['fits' => $setup->fits(['games' => $one['testedVersions'] ?? [], 'loaders' => [], 'wide' => true], $type)], array_values(array_filter($answer['data'], fn (mixed $one): bool => is_array($one) && is_int($one['id'] ?? null)))),

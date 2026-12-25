@@ -1,10 +1,10 @@
 import { NamedIcon, Switch } from '@pterodactyl/sdk';
 import { useState } from 'react';
-import { useAsk, usePlace, type Need, type Project as About, type Rich, type Start, type Version } from './api';
+import { useAsk, useKnown, usePlace, type Need, type Project as About, type Rich, type Start, type Version } from './api';
 import { Channel, choice, tagName } from './Browse';
 import { Back } from './Page';
 import { Install } from './Plan';
-import { Dot, Nothing, Out, Picture, Problem, Segments, Text, useFormat, Waiting } from './parts';
+import { Dot, Nothing, Out, Picture, Problem, Segments, Shot, Text, useFormat, Waiting } from './parts';
 import { useWords } from './words';
 
 export default function Project({ start }: { start: Start }) {
@@ -15,21 +15,27 @@ export default function Project({ start }: { start: Start }) {
     const from = { source, type, id: place.project };
     const [view, setView] = useState<'about' | 'versions'>('about');
     const about = useAsk<About>('/project', from, { stale: 600_000 });
+    const known = useKnown(from);
     const fitting = useAsk<{ versions: Version[] }>('/versions', { ...from, fitting: 1 }, { stale: 300_000 });
     const best = fitting.data?.versions.find((one) => one.channel === 'release') ?? fitting.data?.versions[0];
     const may = type === 'modpack' ? start.can.packs : start.can.install;
     const over = !!best?.size && tooLarge(start.up_to, best.size);
     const back = <Back onClick={() => go({ ...place, project: undefined })}>{t('back')}</Back>;
 
-    if (about.isPending) {
+    // What the list has said stands at once; the text, the pictures and the links follow.
+    const one = about.data ?? known;
+    const whole = about.data;
+    // Some sources leave it out here.
+    const range = one?.range || known?.range;
+    if (about.isPending && !one) {
         return (
             <section className='market-project'>
                 {back}
-                <Waiting rows={4} tall />
+                <p className='market-quiet' role='status'>{t('text_coming')}</p>
             </section>
         );
     }
-    if (about.error) {
+    if (about.error || !one) {
         return (
             <section className='market-project'>
                 {back}
@@ -37,7 +43,6 @@ export default function Project({ start }: { start: Start }) {
             </section>
         );
     }
-    const one = about.data;
     const name = start.sources.find((from) => from.id === source)?.name ?? source;
 
     return (
@@ -70,18 +75,20 @@ export default function Project({ start }: { start: Start }) {
                     <Segments label={one.title} value={view} options={[{ value: 'about', label: t('about_it') }, { value: 'versions', label: t('versions') }]} onChange={setView} />
                     {view === 'versions' ? (
                         <Versions from={from} may={may} title={one.title} here={one.here} upTo={start.up_to} />
+                    ) : !whole ? (
+                        <p className='market-quiet' role='status'>{t('text_coming')}</p>
                     ) : (
                         <>
-                            {one.gallery.length > 0 && (
+                            {whole.gallery.length > 0 && (
                                 <ul className='market-gallery' aria-label={t('pictures')}>
-                                    {one.gallery.map((shot) => (
+                                    {whole.gallery.map((shot) => (
                                         <li key={shot.src}>
-                                            <img src={shot.src} alt={shot.title} loading='lazy' decoding='async' onError={(event) => (event.currentTarget.parentElement!.hidden = true)} />
+                                            <Shot src={shot.src} alt={shot.title} />
                                         </li>
                                     ))}
                                 </ul>
                             )}
-                            {one.body.length > 0 ? <Text of={one.body} /> : <p className='market-quiet'>{t('no_text')}</p>}
+                            {whole.body.length > 0 ? <Text of={whole.body} /> : <p className='market-quiet'>{t('no_text')}</p>}
                         </>
                     )}
                 </div>
@@ -94,12 +101,12 @@ export default function Project({ start }: { start: Start }) {
                                 <bdi>{format.day(one.updated)}</bdi>
                             </Fact>
                         )}
-                        {one.range && (
+                        {range && (
                             <Fact name={t('made_for')}>
-                                <bdi>{one.range}</bdi>
+                                <bdi>{range}</bdi>
                             </Fact>
                         )}
-                        <Fact name={t('licence')}>{one.licence.name ? one.licence.link ? <Out href={one.licence.link}>{one.licence.name}</Out> : one.licence.name : t('licence_unknown')}</Fact>
+                        {whole && <Fact name={t('licence')}>{whole.licence.name ? whole.licence.link ? <Out href={whole.licence.link}>{whole.licence.name}</Out> : whole.licence.name : t('licence_unknown')}</Fact>}
                         {one.tags.length > 0 && <Fact name={t('subjects')}>{one.tags.map(tagName).join(', ')}</Fact>}
                     </dl>
                     <ul className='market-links'>
@@ -108,7 +115,7 @@ export default function Project({ start }: { start: Start }) {
                                 <Out href={one.link}>{t('on_source', { name })}</Out>
                             </li>
                         )}
-                        {Object.entries(one.links).map(([kind, href]) => (
+                        {Object.entries(whole?.links ?? {}).map(([kind, href]) => (
                             <li key={kind}>
                                 <Out href={href}>{t(`links.${kind}`)}</Out>
                             </li>

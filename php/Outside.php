@@ -8,6 +8,7 @@ use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Pterodactyl\Facades\Extensions;
@@ -70,6 +71,56 @@ final class Outside
         return in_array(strtolower((string) parse_url($url, PHP_URL_HOST)), $hosts, true) ? $url : null;
     }
 
+    /**
+     * Several small things at the same time, each checked like one alone. Nobody is followed here: what is sent on, or larger than $limit, is null.
+     *
+     * @param  list<string>  $urls
+     * @param  array<string, string>  $headers
+     * @return array<string, string|null> what arrived, by address; one that did not come is not in it
+     */
+    public static function many(array $urls, array $headers, int $seconds, int $limit): array
+    {
+        $found = [];
+        foreach (array_chunk($urls, 20) as $some) {
+            $sinks = $hosts = [];
+            $answers = Http::pool(function (Pool $pool) use ($some, $headers, $seconds, $limit, &$sinks, &$hosts): void {
+                foreach ($some as $url) {
+                    try {
+                        [$host, $port, $address] = $hosts[strtolower((string) parse_url($url, PHP_URL_HOST))] ??= self::check($url);
+                        self::check($url, $address);
+                    } catch (Trouble) {
+                        continue;
+                    }
+                    $sinks[$url] = new Capped(Utils::streamFor(Utils::tryFopen('php://temp', 'r+b')), $limit);
+                    $pool->as($url)->withHeaders($headers + ['User-Agent' => self::agent()])->timeout($seconds)->connectTimeout(4)
+                        ->withOptions(self::options($host, $port, $address, $sinks[$url]))->get($url);
+                }
+            }, 20);
+            foreach ($sinks as $url => $sink) {
+                $answer = $answers[$url] ?? null;
+                if ($sink->full() || ($answer instanceof Response && $answer->redirect())) {
+                    $found[$url] = null;
+                } elseif ($answer instanceof Response && $answer->successful()) {
+                    $found[$url] = $answer->body();
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /** @return array<string, mixed> */
+    private static function options(string $host, int $port, string $address, Capped $sink): array
+    {
+        return [
+            'allow_redirects' => false,
+            // The name is not looked up a second time, so it cannot change its mind in between.
+            'curl' => [CURLOPT_RESOLVE => ["$host:$port:".(str_contains($address, ':') ? "[$address]" : $address)]],
+            'proxy' => '',
+            'sink' => $sink,
+        ];
+    }
+
     private static function follow(string $method, string &$url, array $headers, ?array $json, int $seconds, Capped $sink): Response
     {
         for ($hop = 0; $hop < 5; $hop++) {
@@ -78,13 +129,7 @@ final class Outside
                 $answer = Http::withHeaders($headers + ['User-Agent' => self::agent(), 'Accept' => 'application/json, */*;q=0.5'])
                     ->timeout($seconds)
                     ->connectTimeout(5)
-                    ->withOptions([
-                        'allow_redirects' => false,
-                        // The name is not looked up a second time, so it cannot change its mind in between.
-                        'curl' => [CURLOPT_RESOLVE => ["$host:$port:".(str_contains($address, ':') ? "[$address]" : $address)]],
-                        'proxy' => '',
-                        'sink' => $sink,
-                    ])
+                    ->withOptions(self::options($host, $port, $address, $sink))
                     ->send($method, $url, $json === null ? [] : ['json' => $json]);
             } catch (ConnectionException) {
                 throw new Trouble($sink->full() ? 'large' : 'silent', ['name' => $host]);
@@ -115,8 +160,8 @@ final class Outside
         return 'pterodactyl-market-extension/1.0.0'.($contact === '' ? '' : " ($contact)");
     }
 
-    /** @return array{string, int, string} */
-    private static function check(string $url): array
+    /** @param string|null $known the address of this host, when it was looked up a moment ago @return array{string, int, string} */
+    private static function check(string $url, ?string $known = null): array
     {
         $parts = parse_url($url) ?: [];
         $host = strtolower(trim($parts['host'] ?? '', '[]'));
@@ -125,7 +170,7 @@ final class Outside
             throw new Trouble('address');
         }
 
-        return [$host, $port, self::address($host)];
+        return [$host, $port, $known ?? self::address($host)];
     }
 
     private static function address(string $host): string
