@@ -34,10 +34,15 @@ final class MarketProvider extends ExtensionProvider
             'packs' => 'Install modpacks. Also needs the rights to create, change and delete files.',
         ]);
         $this->registerSettings(new ExtensionSettingsDefinition($this->settings(), $this->form()));
-        $this->registerApiRoutes();
+        // Only for our own addresses: routes nobody asks for make every page of the panel slower.
+        if (OwnRoutes::needed($this->id())) {
+            $this->registerApiRoutes();
+        }
         // The menu of every server asks this: it goes along with the panel's own answer.
         Along::with($this->id(), fn (User $user, Server $server): array => ['here' => Guard::allows($user, $server, 'view') && Setup::concerns($server)]);
-        $this->registerAuthenticatedWebRoutes($this->extensionPath('routes', 'web.php'));
+        if (OwnRoutes::needed($this->id())) {
+            $this->registerAuthenticatedWebRoutes($this->extensionPath('routes', 'web.php'));
+        }
         // What lies on a server must not be forgotten with the tables: the owner is told first, with the one command.
         Event::listen(ExtensionRemoving::class, function (ExtensionRemoving $event): void {
             if ($event->manifest->id !== $this->id()) {

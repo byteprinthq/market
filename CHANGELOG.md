@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Every page of the panel starts faster: the addresses of Market are only read when somebody asks for them
+- The settings stand in the language of the reader on the page Byteprint, in all seven languages
+
 ## 1.0.3
 
 - Clicks in other extensions no longer use up the number of requests allowed here
