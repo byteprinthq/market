@@ -49,8 +49,8 @@ final class Worker
     /** Kinds that move the whole server: they stop it, and it runs again afterwards if it did before. */
     private const array WHOLE = ['pack', 'unpack'];
 
-    /** Workers that may die in one step, one after the other. */
-    private const int DEATHS = 20;
+    /** So often one step may be begun when the worker dies in it: once more, because the panel may only have been restarted. Reading a pack is not begun again by itself. */
+    private const int BEGINS = 2;
 
     private readonly Node $node;
 
@@ -78,11 +78,8 @@ final class Worker
             // Every finished step starts the count again: a panel that is restarted now and then costs nothing, only one step that kills every time.
             $tried = "market:tried:{$this->change->id}";
             Cache::add($tried, 0, 86400);
-            if (Cache::increment($tried) > self::DEATHS) {
-                Cache::forget($tried);
-                $this->change->update(['status' => 'failed', 'trouble' => ['why' => 'unknown', 'values' => (object) []]]);
-
-                return;
+            if (Cache::increment($tried) > ($this->change->status === 'reading' ? 1 : self::BEGINS)) {
+                throw new Trouble('unknown');
             }
             $wait = match ($this->change->status) {
                 'reading' => $this->read(),
@@ -90,13 +87,14 @@ final class Worker
                 'undoing' => $this->back(),
                 default => null,
             };
-            Cache::forget($tried);
         } catch (Trouble $trouble) {
             $wait = $this->stumble($trouble);
         } catch (Throwable $throwable) {
             report($throwable);
             $wait = $this->stumble(new Trouble('unknown'));
         } finally {
+            // Whoever comes here is alive.
+            Cache::forget("market:tried:{$this->change->id}");
             $lock->release();
         }
         if ($wait !== null) {
@@ -291,13 +289,16 @@ final class Worker
     private function offline(): bool
     {
         $asked = "market:stopping:{$this->change->id}";
-        $state = $this->node->status()['state'];
+        ['state' => $state, 'uptime' => $uptime] = $this->node->status();
         if ($state === 'offline') {
             Cache::forget($asked);
 
             return true;
         }
         [$since, $loading] = Cache::get($asked) ?? [null, false];
+        if ($since !== null && $uptime > 0 && time() - $uptime > $since + 5) {
+            [$since, $loading] = [null, false]; // it was asked before, but has been started anew since then
+        }
         if ($since === null) {
             $this->node->power('stop');
             Cache::put($asked, [time(), $state === 'starting'], 3600);
@@ -814,6 +815,15 @@ final class Worker
 
     private function read(): ?int
     {
+        $this->fetchPack();
+        if (! $this->late() && isset($this->change->about['side'])) {
+            $this->fetch($this->change->side(), $this->change->about['side']);
+        }
+        if ($this->late()) { // The files are here now. Going through them gets a minute of its own.
+            $this->change->touch();
+
+            return 0;
+        }
         $server = $this->change->server;
         $review = $this->pack()->review($this->change, Setup::of($server, $this->node), $this->node);
         $this->change->update(['status' => 'review', 'tries' => 0, 'about' => array_merge($this->change->about, ['review' => $review])]);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2
+
+- A change that brings the panel's worker down is not begun again and again: it stops, says so, and waits for you
+- A file list in a pack that no real pack needs is refused before it can use up the memory of the panel
+- A pack that takes long to download gets its own time for reading, so it no longer fails for being slow
+- Taking a pack back while its server runs no longer gives up after a few seconds when the first start had failed
+- Two entries of a CurseForge pack with the same file name count as one
+
 ## 1.1.1
 
 - A modpack that also lists pictures or shaders only players need is read again. Reading such a pack never ended and stopped the queue of the panel over and over

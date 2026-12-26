@@ -33,7 +33,8 @@ $jar = $eggs->jar($server->startup, $server->egg, $server);
 $facts = ['size' => 1000, 'modified' => '2026-12-24T12:00:00Z'];
 $key = 'versions:jar:'.hash('sha256', $server->uuid.$jar.$facts['size'].$facts['modified']);
 $root = [['name' => $jar, 'file' => true] + $facts, ['name' => '.fabric', 'file' => false, 'directory' => true], ['name' => 'mods', 'file' => false, 'directory' => true], ['name' => 'crash-reports', 'file' => false, 'directory' => true]];
-Http::fake(function ($request) use ($root) {
+$uptime = 90;
+Http::fake(function ($request) use ($root, &$uptime) {
     // Two things only players need: a mod, and a pack of pictures, which lies outside of mods.
     $sums = ['V' => str_repeat('a', 40), 'P' => str_repeat('c', 40)];
     if (str_ends_with($request->url(), '/version_files')) {
@@ -44,7 +45,7 @@ Http::fake(function ($request) use ($root) {
     }
     parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
     if (preg_match('~/api/servers/[0-9a-f-]+$~', $request->url())) {
-        return Http::response(['state' => 'starting', 'utilization' => ['uptime' => 90000]]);
+        return Http::response(['state' => 'starting', 'utilization' => ['uptime' => $uptime * 1000]]);
     }
     if (str_contains($request->url(), '/power')) {
         return Http::response(null, 204);
@@ -121,5 +122,24 @@ foreach (['fell just now' => [1, null, false], 'fell a while ago' => [1, 90, 'cr
     }
 }
 Illuminate\Support\Facades\DB::rollBack();
+
+// Asked to stop four minutes ago. The server here is up for 90 seconds: it was started after that, so it is asked anew and gets its time.
+foreach (['started anew since' => [240, false], 'still the same run' => [80, false], 'never stops' => [200, 'stop', 300]] as $name => $case) {
+    [$ago, $want] = $case;
+    $uptime = $case[2] ?? 90;
+    $change = (new Market\Change)->forceFill(['id' => 0, 'status' => 'undoing'])->setRelation('server', $server);
+    Cache::put('market:stopping:0', [time() - $ago, false], 60);
+    try {
+        $said = (new ReflectionMethod(Market\Worker::class, 'offline'))->invoke(new Market\Worker($change));
+    } catch (Market\Trouble $trouble) {
+        $said = $trouble->why;
+    }
+    $anew = time() - (Cache::get('market:stopping:0')[0] ?? 0) < 10;
+    $asked++;
+    if ([$said, $anew] !== [$want, $name === 'started anew since']) {
+        $wrong++;
+        echo "WRONG $name: ", json_encode([$said, $anew]), "\n";
+    }
+}
 echo $wrong ? "$wrong of $asked WRONG\n" : "$asked right\n";
 exit($wrong ? 1 : 0);

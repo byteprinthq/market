@@ -30,6 +30,8 @@ final class Pack
 
     private const int MOST_FILES = 5000;
 
+    private const int MOST_PARTS = 40 * self::MOST_FILES;
+
     private const int MOST_EXTRAS = 10000;
 
     private const int MOST_BYTES = 4 * 1024 * 1024 * 1024;
@@ -67,10 +69,10 @@ final class Pack
                 return self::curse($zip, $side);
             }
             $at = $zip->locateName('modrinth.index.json');
-            if ($at === false || $zip->statIndex($at)['size'] > 16 * 1024 * 1024) {
+            if ($at === false) {
                 throw new Trouble('pack');
             }
-            $index = json_decode((string) $zip->getFromIndex($at), true);
+            $index = self::list($zip, $at);
             if (! is_array($index) || ($index['formatVersion'] ?? null) !== 1 || ($index['game'] ?? null) !== 'minecraft' || ! is_array($index['files'] ?? null) || count($index['files']) > self::MOST_FILES) {
                 throw new Trouble('pack');
             }
@@ -85,11 +87,19 @@ final class Pack
         }
     }
 
+    /** The list inside a pack. One of 15 MB can hold millions of empty lists, and taking it apart would cost the worker its memory: what no real pack needs is not taken apart. */
+    private static function list(ZipArchive $zip, int $at): mixed
+    {
+        $text = $zip->statIndex($at)['size'] > 16 * 1024 * 1024 ? '' : (string) $zip->getFromIndex($at);
+
+        return substr_count($text, ',') + substr_count($text, '[') + substr_count($text, '{') > self::MOST_PARTS ? null : json_decode($text, true);
+    }
+
     /** CurseForge's list holds only numbers: names, sums and addresses come from CurseForge itself. */
     private static function curse(ZipArchive $zip, ?string $side): self
     {
         $at = $zip->locateName('manifest.json');
-        $index = $zip->statIndex($at)['size'] > 16 * 1024 * 1024 ? null : json_decode((string) $zip->getFromIndex($at), true);
+        $index = self::list($zip, $at);
         $game = $index['minecraft'] ?? null;
         if (! is_array($index) || ($index['manifestType'] ?? null) !== 'minecraftModpack' || ! is_array($game) || ! is_array($index['files'] ?? null) || count($index['files']) > self::MOST_FILES) {
             throw new Trouble('pack');
@@ -108,6 +118,7 @@ final class Pack
             }
         }
         [$files, $skipped, $byhand, $mods] = (new CurseForge)->inPack($want);
+        $files = self::once($files);
         $folder = is_string($index['overrides'] ?? null) && Names::isPath($index['overrides']) ? $index['overrides'] : 'overrides';
         $extras = self::extras($zip, ["$folder/"]);
         if ($side !== null && ($whole = self::side($side)) !== null) {
@@ -167,11 +178,21 @@ final class Pack
             if (($size = (int) ($one['fileSize'] ?? 0)) > Shelf::limit()) {
                 throw new Trouble('large', ['name' => basename($path)]);
             }
-            // Two names that differ in case only would be one file on some machines and two on others.
-            $files[mb_strtolower($path)] = ['path' => $path, 'url' => $url, 'size' => max(0, $size), 'sums' => $sums, 'project' => Packed::project($url)];
+            $files[] = ['path' => $path, 'url' => $url, 'size' => max(0, $size), 'sums' => $sums, 'project' => Packed::project($url)];
         }
 
-        return [array_values($files), $skipped];
+        return [self::once($files), $skipped];
+    }
+
+    /** A file listed twice comes once, as the last one says. Two names that differ in case only would be one file on some machines and two on others. @param list<array<string, mixed>> $files @return list<array<string, mixed>> */
+    public static function once(array $files): array
+    {
+        $found = [];
+        foreach ($files as $file) {
+            $found[mb_strtolower($file['path'])] = $file;
+        }
+
+        return array_values($found);
     }
 
     public static function isAllowed(string $url): bool
@@ -274,16 +295,20 @@ final class Pack
     public function review(Change $change, Setup $setup, Node $node): array
     {
         $sums = array_values(array_filter(array_map(fn (array $file): ?string => $file['sums']['sha1'] ?? null, $this->files)));
-        $mods = $this->mods;
         [$known, $projects] = $this->source !== 'modrinth' || $sums === [] || ! Sources::on('modrinth') ? [[], []] : $this->projects($sums);
         // Nobody else can start a server with them, so they leave before anything is counted.
-        // What lies outside of mods, as a resource pack, stops nothing and stays: then it is the same pack, and it is gone through only once.
-        $fewer = $this->without($players = self::players($known, $projects));
-        if ($fewer !== $this) {
-            unset($known, $projects);
+        // What lies outside of mods, as a resource pack, stops nothing and stays.
+        $players = self::players($known, $projects);
+        $pack = $this->without($players);
+        $left = array_intersect_key($known, array_fill_keys(array_filter(array_map(fn (array $file): ?string => $file['sums']['sha1'] ?? null, $pack->files)), true));
 
-            return ['players' => $players] + $fewer->review($change, $setup, $node);
-        }
+        return ['players' => $players] + $pack->summary($change, $setup, $node, array_intersect_key($projects, array_fill_keys(array_column($left, 'project'), true)));
+    }
+
+    /** @param array<string, array<string, mixed>> $projects what Modrinth knows of the files, by project @return array<string, mixed> */
+    private function summary(Change $change, Setup $setup, Node $node, array $projects): array
+    {
+        $mods = $this->mods;
         foreach ($projects as $project) {
             if (Sources::blocked($project)) {
                 throw new Trouble('blocked', ['name' => $project['title']]);
