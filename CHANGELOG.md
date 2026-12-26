@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- A modpack that also lists pictures or shaders only players need is read again. Reading such a pack never ended and stopped the queue of the panel over and over
+- A pack that gives up while it starts, but never ends by itself, is called that after a minute. Market used to wait 25 minutes and then said it was installed
+
 ## 1.1.0
 
 - Modpacks, mods, plugins, data packs and resource packs can be looked through on every Minecraft server. What the software cannot load is no longer left out: one sentence says what it needs

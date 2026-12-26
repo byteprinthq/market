@@ -408,6 +408,12 @@ final class Worker
     }
 
     /** Watched until the server is really up. A machine that starts it again after a crash is not taken for a start that worked. */
+    /** How many reports of a crash lie on the server. */
+    private function reports(): int
+    {
+        return count((new Node($this->change->server))->folder('crash-reports'));
+    }
+
     private function start(Step $step): bool
     {
         $now = $this->node->status();
@@ -422,7 +428,7 @@ final class Worker
                 $this->change->update(['about' => ['started' => time()] + $this->change->about]);
                 $this->node->power('start');
             }
-            $step->note(['sent' => time(), 'seen' => false, 'up' => 0, 'ran' => false]);
+            $step->note(['sent' => time(), 'seen' => false, 'up' => 0, 'ran' => false, 'reports' => $this->reports(), 'fell' => null]);
 
             return false;
         }
@@ -432,7 +438,12 @@ final class Worker
 
             return true;
         }
-        if ($now['state'] === 'offline' ? $step->data['seen'] || $since > 60 : $now['uptime'] + 5 < $step->data['up']) {
+        // Forge may write down why it gave up and then hang for ever. A minute later it is still not up: that is no slow start.
+        if ($now['state'] !== 'offline' && ($step->data['fell'] ?? null) === null && $this->reports() > ($step->data['reports'] ?? PHP_INT_MAX)) {
+            $step->note(['fell' => time()]);
+        }
+        $hangs = isset($step->data['fell']) && time() - $step->data['fell'] > 60;
+        if ($hangs || ($now['state'] === 'offline' ? $step->data['seen'] || $since > 60 : $now['uptime'] + 5 < $step->data['up'])) {
             $step->note(['sent' => null]);
             $this->offline();
             throw new Trouble('crashed');

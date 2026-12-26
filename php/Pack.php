@@ -277,8 +277,12 @@ final class Pack
         $mods = $this->mods;
         [$known, $projects] = $this->source !== 'modrinth' || $sums === [] || ! Sources::on('modrinth') ? [[], []] : $this->projects($sums);
         // Nobody else can start a server with them, so they leave before anything is counted.
-        if (($players = self::players($known, $projects)) !== []) {
-            return ['players' => $players] + $this->without($players)->review($change, $setup, $node);
+        // What lies outside of mods, as a resource pack, stops nothing and stays: then it is the same pack, and it is gone through only once.
+        $fewer = $this->without($players = self::players($known, $projects));
+        if ($fewer !== $this) {
+            unset($known, $projects);
+
+            return ['players' => $players] + $fewer->review($change, $setup, $node);
         }
         foreach ($projects as $project) {
             if (Sources::blocked($project)) {

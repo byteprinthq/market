@@ -354,7 +354,7 @@ return [
         'tight' => 'Dieses Pack braucht wahrscheinlich etwa :wants MB Arbeitsspeicher. Dieser Server hat :has MB.',
         'older' => 'Die Welt dieses Servers stammt aus einer neueren Spielversion. Stimme zuerst einer neuen Welt zu; die alte bleibt erhalten.',
         'stop' => 'Der Server hat nicht innerhalb von drei Minuten gestoppt. Stoppe ihn selbst und mach dann weiter.',
-        'crashed' => 'Alles ist an seinem Platz, aber der Server ist beim Starten wieder ausgegangen. Die Konsole sagt, warum.',
+        'crashed' => 'Alles ist an seinem Platz, aber der Server ist nicht hochgekommen. Die Konsole sagt, warum.',
         'software' => 'Die Serversoftware konnte nicht gewechselt werden. Sie ist so wie vorher. :reason',
         'software_rights' => 'Das Recht, die Serversoftware zu wechseln, fehlt.',
         'software_back' => 'Die Software von vorher ist nicht bekannt. Wähle sie auf der Seite Versions und mach dann weiter.',

@@ -157,6 +157,8 @@ A resource pack is not stored on the server. Its address is written into `server
 
 - Without the extension Versions it does not change the server software. When a modpack needs another one, it says so and what to do.
 - NeoForge, Forge and Quilt before Minecraft 26.1 need an egg with their installer in your panel, opened for other servers on its page under Versions. Market says when there is none.
+- Mods that only players need are left out when Modrinth says so. A pack may also bring one that Modrinth does not know, among its own files, and then the server
+  does not start: Market says so, the console names the mod. Remove it under Installed, or take the pack back.
 - The memory a pack needs is an estimate by the number of its mods. Makers seldom say it.
 - SpigotMC names no checksums and only rough versions; the page says so. Paid projects are links.
 - CurseForge was built after its documentation and tested with pretended answers only, not with a real key.

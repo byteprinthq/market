@@ -354,7 +354,7 @@ return [
         'tight' => 'Este pack necesitará probablemente unos :wants MB de memoria. Este servidor tiene :has MB.',
         'older' => 'El mundo de este servidor es de una versión más nueva del juego. Acepta primero un mundo nuevo; el antiguo se conserva.',
         'stop' => 'El servidor no se detuvo en tres minutos. Detenlo tú y luego continúa.',
-        'crashed' => 'Todo está en su sitio, pero el servidor se detuvo mientras arrancaba. La consola dice por qué.',
+        'crashed' => 'Todo está en su sitio, pero el servidor no consiguió arrancar. La consola dice por qué.',
         'software' => 'No se pudo cambiar el software del servidor. Sigue como antes. :reason',
         'software_rights' => 'Falta el permiso para cambiar el software del servidor.',
         'software_back' => 'No se conoce el software anterior. Elígelo en la página Versions y luego continúa.',

@@ -354,7 +354,7 @@ return [
         'tight' => 'This pack will probably need about :wants MB of memory. This server has :has MB.',
         'older' => 'The world of this server is from a newer game version. Agree to a new world first; the old one is kept.',
         'stop' => 'The server did not stop within three minutes. Stop it yourself, then go on.',
-        'crashed' => 'Everything is in place, but the server stopped again while it was starting. The console says why.',
+        'crashed' => 'Everything is in place, but the server did not get through its start. The console says why.',
         'software' => 'The server software could not be changed. The software is as it was before. :reason',
         'software_rights' => 'The right to change the server software is missing.',
         'software_back' => 'The software from before is not known. Choose it on the page Versions, then go on.',

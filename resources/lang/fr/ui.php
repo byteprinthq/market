@@ -354,7 +354,7 @@ return [
         'tight' => 'Ce pack aura sans doute besoin d’environ :wants Mo de mémoire. Ce serveur a :has Mo.',
         'older' => 'Le monde de ce serveur vient d’une version plus récente du jeu. Acceptez d’abord un nouveau monde ; l’ancien est conservé.',
         'stop' => 'Le serveur ne s’est pas arrêté en trois minutes. Arrêtez-le vous-même, puis continuez.',
-        'crashed' => 'Tout est en place, mais le serveur s’est arrêté pendant son démarrage. La console dit pourquoi.',
+        'crashed' => 'Tout est en place, mais le serveur n’a pas réussi à démarrer. La console dit pourquoi.',
         'software' => 'Le logiciel du serveur n’a pas pu être changé. Il est comme avant. :reason',
         'software_rights' => 'Le droit de changer le logiciel du serveur manque.',
         'software_back' => 'Le logiciel d’avant n’est pas connu. Choisissez-le sur la page Versions, puis continuez.',
