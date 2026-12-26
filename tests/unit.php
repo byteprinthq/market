@@ -49,6 +49,53 @@ $is('take away', "a=1\n", Properties::change("a=1\nb=2\n", ['b' => null]));
 $is('from nothing', "a=1\n", Properties::change('', ['a' => '1']));
 $is('twice', "a=3\n", Properties::change("a=1\na=2\n", ['a' => '3']));
 
+// What an update of a pack does with files the person has touched
+$node = (new ReflectionClass(Market\Node::class))->newInstanceWithoutConstructor();
+$at = fn (string $name, int $size = 5, string $when = 't1'): array => ['name' => $name, 'size' => $size, 'folder' => false, 'modified' => $when];
+$dir = fn (string $name): array => ['name' => $name, 'size' => 0, 'folder' => true, 'modified' => ''];
+(new ReflectionProperty($node, 'seen'))->setValue($node, [
+    '' => ['mods' => $dir('mods'), 'config' => $dir('config'), 'server.properties' => $at('server.properties')],
+    'mods' => ['a.jar' => $at('a.jar'), 'b-1.jar' => $at('b-1.jar'), 'own.jar' => $at('own.jar'), 'off.jar.disabled' => $at('off.jar.disabled')],
+    'config' => ['same.txt' => $at('same.txt', 9), 'pack.txt' => $at('pack.txt'), 'both.txt' => $at('both.txt', 7), 'odd.txt' => $at('odd.txt')],
+]);
+$sum = fn (string $letter): string => str_repeat($letter, 40);
+$mod = fn (string $path, string $sum, ?string $project): array => ['path' => $path, 'url' => '', 'size' => 1, 'sums' => ['sha1' => $sum], 'project' => $project];
+$crc = fn (string $crc): array => ['at' => 0, 'size' => 1, 'crc' => $crc];
+$new = (new ReflectionClass(Pack::class))->newInstanceWithoutConstructor();
+(new ReflectionMethod(Pack::class, '__construct'))->invoke($new, 'T', '2', '1.20.1', 'fabric', '0.16.0',
+    [$mod('mods/a.jar', $sum('a'), 'AAAAAAAA'), $mod('mods/b-2.jar', $sum('c'), 'BBBBBBBB'), $mod('mods/gone-2.jar', $sum('d'), 'GGGGGGGG'), $mod('mods/off.jar', $sum('e'), 'OOOOOOOO'), $mod('mods/new.jar', $sum('f'), 'NNNNNNNN')],
+    ['config/same.txt' => $crc('00000001'), 'config/pack.txt' => $crc('00000003'), 'config/both.txt' => $crc('00000005'), 'config/odd.txt' => $crc('00000007'), 'server.properties' => $crc('00000009')], []);
+$was = fn (?string $sum, ?string $project = null, bool $put = false, ?int $size = 5): array => ['sum' => $sum, 'size' => $size, 'modified' => $size === null ? null : 't1', 'project' => $project, 'put' => $put];
+$base = new Market\Packed(['files' => [
+    'mods/a.jar' => $was($sum('a'), 'AAAAAAAA', true), 'mods/b-1.jar' => $was($sum('b'), 'BBBBBBBB', true), 'mods/gone-1.jar' => $was($sum('9'), 'GGGGGGGG', true), 'mods/off.jar' => $was($sum('8'), 'OOOOOOOO', true),
+    'config/same.txt' => $was('crc:00000001'), 'config/pack.txt' => $was('crc:00000002'), 'config/both.txt' => $was('crc:00000004'), 'config/odd.txt' => $was(null, null, false, null),
+]]);
+$is('update of a pack', ['new' => ['mods/b-2.jar', 'mods/new.jar'], 'replaced' => ['config/pack.txt'], 'left' => ['server.properties'], 'same' => ['mods/a.jar', 'config/same.txt'], 'mine' => ['config/both.txt', 'config/odd.txt'], 'missed' => ['mods/gone-2.jar', 'mods/off.jar']], $new->compare($base, $node));
+$is('first time', [['mods/b-2.jar', 'mods/gone-2.jar', 'mods/off.jar', 'mods/new.jar'], ['mods/a.jar', 'config/same.txt', 'config/pack.txt', 'config/both.txt', 'config/odd.txt'], [], []], (fn (array $one): array => [$one['new'], $one['replaced'], $one['mine'], $one['missed']])($new->compare(null, $node)));
+// A large pack over a large one: seconds would be minutes in the queue.
+$large = (new ReflectionClass(Pack::class))->newInstanceWithoutConstructor();
+$names = array_map(fn (int $at): string => 'config/'.($at % 50)."/file-$at.json", range(1, 6000));
+(new ReflectionMethod(Pack::class, '__construct'))->invoke($large, 'T', '2', '1.20.1', 'fabric', '0.16.0', [], array_fill_keys($names, $crc('00000001')), []);
+$before = new Market\Packed(['files' => array_fill_keys($names, $was('crc:00000001'))]);
+$change = (new Change)->forceFill(['id' => 0]); // one without steps
+$began = microtime(true);
+$is('6000 files the same', 6000, count($large->compare($before, $node)['missed'])); // none of them is on this server
+$is('6000 files brought', 6000, count($large->brought($change, $before, $node)));
+$is('6000 files in under two seconds', true, microtime(true) - $began < 2);
+$is('project of a file', ['AANobbMI', null, null], array_map(Market\Packed::project(...), ['https://cdn.modrinth.com/data/AANobbMI/versions/x/sodium.jar', 'https://cdn.modrinth.com/data/../x/a.jar', 'https://evil.example/data/AANobbMI/x.jar']));
+$is('memory by mods', [2048, 3072, 4096, 6144, 12288], array_map(Market\Move::memory(...), [0, 50, 100, 200, 5000]));
+
+// What is shown and what can be loaded
+$five = ['plugin', 'mod', 'modpack', 'datapack', 'resourcepack'];
+foreach (Setup::SOFTWARE as $id => $about) {
+    $one = Setup::settle(['software' => $id, 'game' => $about['game'] === 'minecraft' ? '1.21.4' : null, 'world' => 'world', 'why' => [], 'plugins' => '']);
+    $is("$id shows", $about['game'] === 'minecraft' ? $five : $about['types'], $one->types());
+    foreach (array_diff($one->types(), $one->loads()) as $type) {
+        $is("$id cannot load $type", ['software', true], [$one->fits(['games' => ['1.21.4'], 'loaders' => []], $type), trans()->has("ext-market::ui.trouble.needs_$type")]);
+    }
+}
+$is('mohist folders', ['plugins', 'mods'], (fn (Setup $one): array => [$one->folderFor('plugin'), $one->folderFor('mod')])(Setup::settle(['software' => 'mohist', 'game' => '1.20.1', 'world' => 'world', 'why' => [], 'plugins' => ''])));
+
 // What the server is
 $found = ['software' => 'paper', 'game' => '1.21.4', 'world' => 'world', 'why' => ['history'], 'plugins' => ''];
 $setup = Setup::settle($found);
@@ -138,8 +185,16 @@ $make = function (array $files, array $entries = [], array $more = []): string {
 };
 $file = fn (string $path, array $more = []): array => $more + ['path' => $path, 'hashes' => ['sha1' => str_repeat('a', 40), 'sha512' => str_repeat('b', 128)], 'env' => ['client' => 'required', 'server' => 'required'], 'downloads' => ['https://cdn.modrinth.com/data/AAAA/versions/BBBB/a.jar'], 'fileSize' => 10];
 $pack = Pack::open($make([$file('mods/a.jar'), $file('mods/c.jar', ['env' => ['client' => 'required', 'server' => 'unsupported']])], ['overrides/config/x.txt' => 'one', 'server-overrides/config/x.txt' => 'two!', 'client-overrides/options.txt' => 'no', 'elsewhere/y' => 'no', 'overrides/empty/' => '']));
-$is('pack', ['T', '1.20.1', 'fabric', '0.16.0', 1, 1, ['config/x.txt']], [$pack->name, $pack->game, $pack->loader, $pack->loaderVersion, count($pack->files), $pack->skipped, array_keys($pack->extras)]);
+$is('pack', ['T', '1.20.1', 'fabric', '0.16.0', 1, 1, ['config/x.txt']], [$pack->name, $pack->game, $pack->loader, $pack->loaderVersion, count($pack->files), count($pack->skipped), array_keys($pack->extras)]);
 $is('server side wins', 4, $pack->extras['config/x.txt']['size']);
+// Many packs call every file "required". What its makers say decides, unless another mod of the pack cannot do without it.
+$one = fn (string $project, array $needs = []): array => ['project' => $project, 'needs' => array_map(fn (string $id): array => ['id' => $id, 'kind' => 'required'], $needs)];
+$about = ['view' => ['players' => true], 'lib' => ['players' => true], 'game' => ['players' => false], 'deep' => ['players' => true]];
+$is('mods for players only', ['a'], Pack::players(['a' => $one('view'), 'b' => $one('lib', ['deep']), 'c' => $one('game', ['lib']), 'd' => $one('deep')], $about));
+$is('nothing known', [], Pack::players(['a' => $one('other')], []));
+$both = Pack::open($make([$file('mods/a.jar'), $file('config/b.jar'), $file('mods/c.jar', ['hashes' => ['sha1' => str_repeat('c', 40)]])]));
+$is('a pack without them', [['config/b.jar', 'mods/c.jar'], ['a.jar']], [array_column($both->without([str_repeat('a', 40)])->files, 'path'), $both->without([str_repeat('a', 40)])->skipped]);
+$is('without nothing', 3, count($both->without([])->files));
 $mixed = Pack::open($make([], ['overrides/config/X.txt' => 'one', 'server-overrides/config/x.txt' => 'two!']))->extras;
 $is('other letters, same file', [['config/x.txt'], 4], [array_keys($mixed), $mixed['config/x.txt']['size']]);
 foreach (['../../etc/x', '/etc/x', 'mods/../../x.jar', 'mods\\..\\x.jar', 'C:/x.jar', '.market/x', "mods/\u{202E}x.jar"] as $path) {
@@ -160,7 +215,7 @@ $zip->setExternalAttributesName('overrides/link', ZipArchive::OPSYS_UNIX, 012077
 $zip->close();
 $is('link in a pack', 'pack_path', $why(fn () => Pack::open($link)));
 $big = fopen($zeros = tempnam(sys_get_temp_dir(), 'pack'), 'wb');
-ftruncate($big, 1048576 * 101);
+ftruncate($big, Market\Shelf::limit() + 1048576);
 fclose($big);
 $zip = new ZipArchive;
 $zip->open($bomb = $make([]));
@@ -213,6 +268,53 @@ Http::preventStrayRequests();
 Http::fake(fn (Sent $sent) => Http::response(['data' => [['id' => 238222, 'name' => 'Pretended', 'slug' => 'pretended', 'summary' => 'x', 'downloadCount' => 5, 'dateModified' => '2025-01-01T00:00:00Z', 'dateReleased' => '2025-01-01T00:00:00Z', 'classId' => 6, 'authors' => [['name' => 'me']], 'logo' => ['thumbnailUrl' => 'https://media.forgecdn.net/a.png'], 'links' => ['websiteUrl' => 'https://www.curseforge.com/minecraft/mc-mods/pretended'], 'categories' => [], 'allowModDistribution' => false, 'latestFilesIndexes' => [['gameVersion' => '1.20.1', 'modLoader' => 4]]]], 'pagination' => ['index' => 0, 'pageSize' => 20, 'resultCount' => 1, 'totalCount' => 1]]));
 $hits = (new Market\Sources\CurseForge)->search($chosen, 'mod', ['q' => 'unit-test', 'sort' => 'downloads', 'tag' => '', 'fitting' => true, 'page' => 1])['hits'];
 $is('curseforge', ['Pretended', '238222', true], [$hits[0]['title'], (string) $hits[0]['id'], $hits[0]['away']]);
+
+// A pack of CurseForge: its list holds only numbers. A free mod, one its maker keeps, one only for players, a resource pack, one that is gone.
+$curseFile = fn (int $id, int $mod, string $name, ?string $url, array $games = ['1.20.1', 'Forge']): array => ['id' => $id, 'modId' => $mod, 'displayName' => $name, 'fileName' => $name, 'fileDate' => '2025-01-01T00:00:00Z', 'fileLength' => 10, 'downloadUrl' => $url, 'gameVersions' => $games, 'hashes' => [['value' => str_repeat('A', 40), 'algo' => 1]], 'dependencies' => []];
+$free = 'https://edge.forgecdn.net/files/1/1/free.jar';
+$usual = Cache::getDefaultDriver();
+Cache::setDefaultDriver('array');
+Http::swap(new Illuminate\Http\Client\Factory);
+Http::fake(function (Sent $sent) use ($curseFile, &$free) {
+    $about = fn (int $id, string $name, int $class): array => ['id' => $id, 'name' => $name, 'classId' => $class, 'links' => ['websiteUrl' => "https://www.curseforge.com/minecraft/mc-mods/$id"]];
+
+    return Http::response(['data' => match (true) {
+        str_ends_with($sent->url(), '/v1/mods/files') => [$curseFile(11, 1, 'free.jar', $free), $curseFile(12, 2, 'kept.jar', null), $curseFile(13, 3, 'players.jar', 'https://edge.forgecdn.net/files/1/3/players.jar', ['1.20.1', 'Client']), $curseFile(14, 4, 'looks.zip', 'https://edge.forgecdn.net/files/1/4/looks.zip')],
+        str_ends_with($sent->url(), '/v1/mods') => [$about(1, 'Free', 6), $about(2, 'Kept', 6), $about(3, 'Players', 6), $about(4, 'Looks', 12), $about(5, 'Gone', 6)],
+        default => [],
+    }]);
+});
+$curse = function (array $about = []): string {
+    $path = tempnam(sys_get_temp_dir(), 'curse');
+    $zip = new ZipArchive;
+    $zip->open($path, ZipArchive::OVERWRITE);
+    $zip->addFromString('manifest.json', json_encode($about + ['manifestType' => 'minecraftModpack', 'name' => 'Curse', 'version' => '3', 'overrides' => 'overrides', 'minecraft' => ['version' => '1.20.1', 'modLoaders' => [['id' => 'forge-47.2.0', 'primary' => true]]],
+        'files' => array_map(fn (int $at): array => ['projectID' => $at, 'fileID' => 10 + $at, 'required' => true], [1, 2, 3, 4, 5])]));
+    $zip->addFromString('overrides/config/a.toml', 'x');
+    $zip->close();
+
+    return $path;
+};
+$pack = Pack::open($curse());
+$is('curse pack', ['Curse', '3', '1.20.1', 'forge', '47.2.0', ['mods/free.jar'], ['players.jar', 'looks.zip'], ['config/a.toml']], [$pack->name, $pack->number, $pack->game, $pack->loader, $pack->loaderVersion, array_column($pack->files, 'path'), $pack->skipped, array_keys($pack->extras)]);
+$is('what its makers keep is a link', [['name' => 'kept.jar', 'link' => 'https://www.curseforge.com/minecraft/mc-mods/2/files/12'], ['name' => 'Gone', 'link' => 'https://www.curseforge.com/projects/5']], $pack->byhand);
+$is('neoforge of curse', ['neoforge', '21.1.100'], (fn (Pack $one): array => [$one->loader, $one->loaderVersion])(Pack::open($curse(['minecraft' => ['version' => '1.21.1', 'modLoaders' => [['id' => 'neoforge-21.1.100', 'primary' => true]]]]))));
+$side = tempnam(sys_get_temp_dir(), 'side');
+$zip = new ZipArchive;
+$zip->open($side, ZipArchive::OVERWRITE);
+foreach (['Server/mods/kept.jar', 'Server/mods/free.jar', 'Server/config/a.toml', 'Server/start.sh', 'Server/forge-installer.jar', 'Server/libraries/x/y.jar', 'Server/eula.txt', 'readme.txt'] as $name) {
+    $zip->addFromString($name, 'x');
+}
+$zip->close();
+$pack = Pack::open($curse(), $side);
+$is('the pack for servers of its makers', [[], ['mods/kept.jar', 'mods/free.jar', 'config/a.toml', 'eula.txt'], []], [$pack->files, array_keys($pack->extras), $pack->byhand]);
+foreach (['another host' => 'https://evil.example/free.jar', 'a name in the host' => 'https://edge.forgecdn.net.evil.example/free.jar'] as $name => $free) {
+    Cache::purge('array'); // a new memory of this test alone
+    $is("a mod from $name", 'pack_source', $why(fn () => Pack::open($curse())));
+}
+$is('not a pack', 'pack', $why(fn () => Pack::open($curse(['manifestType' => 'x']))));
+Cache::setDefaultDriver($usual);
+
 
 foreach (glob(sys_get_temp_dir().'/pack*') as $left) {
     @unlink($left);

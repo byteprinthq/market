@@ -36,7 +36,8 @@ $routes = [
     ['install', 'PUT', '/setup', ['software' => 'paper', 'game' => '1.21.4']], ['install', 'POST', '/plan', $wanted], ['install', 'POST', '/install', $wanted + ['key' => str_repeat('0', 64)], 409],
     ['manage', 'POST', '/remove', ['paths' => ['plugins/none.jar']], 404], ['manage', 'POST', '/switch', ['path' => 'plugins/none.jar', 'on' => false], 404],
     ['packs', 'POST', '/packs', ['source' => 'modrinth', 'project' => 'x'], 422], ['packs', 'POST', "/packs/$id", ['aside' => true, 'backup' => false], 404], ['packs', 'DELETE', "/packs/$id", [], 404],
-    ['view', 'POST', "/changes/$id/undo", [], 404], ['view', 'POST', "/changes/$id/on", [], 404],
+    ['packs', 'GET', "/packs/$id", [], 404], ['packs', 'GET', '/pack', [], 404], ['packs', 'POST', '/pack/out', ['software' => false, 'backup' => false], 404], ['view', 'GET', '/worlds'], ['view', 'GET', '/inside', ['source' => 'modrinth', 'type' => 'modpack', 'id' => '1KVo5zza', 'version' => 'x'], 422],
+    ['view', 'GET', '/kept'], ['packs', 'DELETE', '/kept', ['name' => 'plugins_before_1'], 404], ['view', 'POST', "/changes/$id/undo", [], 404], ['view', 'POST', "/changes/$id/on", [], 404],
 ];
 $may = ['none' => [], 'files' => [], 'look' => ['view'], 'half' => ['view'], 'installer' => ['view', 'read', 'install'], 'manager' => ['view', 'read', 'manage']];
 foreach ($routes as $route) {
@@ -52,10 +53,38 @@ foreach (['none' => false, 'files' => false, 'look' => true] as $name => $here) 
     is("menu for $name", $here, ask($people[$name], $server, 'GET', '/here')[1]['here']);
 }
 
+// A pack may have brought the server to an egg the owner did not name, or one without a word of Minecraft: the way back must stay open.
+$egg = fn (string $name, string $startup): Pterodactyl\Models\Server => tap($server->fresh(), fn ($one) => $one->forceFill(['startup' => $startup])->setRelation('egg', (new Pterodactyl\Models\Egg)->forceFill(['name' => $name, 'features' => null])));
+is('the egg of Quilt', true, Setup::concerns($egg('Quilt', 'java -Xms128M -jar {{SERVER_JARFILE}} nogui')));
+is('another game', false, Setup::concerns($other = $egg('Other game', './run')));
+$led = Change::query()->create(['uuid' => (string) Illuminate\Support\Str::uuid(), 'server_id' => $server->id, 'user_id' => $admin->id, 'kind' => 'pack', 'status' => 'failed', 'about' => ['title' => 'Led', 'names' => ['Led']]]);
+is('a pack led it there', true, Setup::concerns($other));
+$led->update(['status' => 'undone']);
+is('and back again', false, Setup::concerns($other));
+$led->delete();
+
+// Folders put aside whole: only names Market and Versions give, with their size, and gone when asked for
+$world = Setup::of($server)->world;
+foreach (["{$world}_before_7/region/a.mca" => 700, "{$world}_nether_before_7/DIM-1/region/b.mca" => 30, 'plugins_before_9/x.jar' => 5, 'mods_pack_2/y.jar' => 6, 'notes_before_3/z.txt' => 9, "{$world}_pack_1/z.txt" => 9, 'plugins_before_x/z.txt' => 9] as $path => $size) {
+    $node->write($path, str_repeat('x', $size));
+}
+$kept = array_column(ask($admin, $server, 'GET', '/kept')[1]['kept'], null, 'name');
+ksort($kept);
+is('the kept folders and their size', ['mods_pack_2' => 6, 'plugins_before_9' => 5, "{$world}_before_7" => 700, "{$world}_nether_before_7" => 30], array_map(fn (array $one): ?int => $one['size'], $kept));
+is('none is needed any more', [], array_filter(array_column($kept, 'needed')));
+is('somebody who only looks sees them without the offer', false, ask($people['look'], $server, 'GET', '/kept')[1]['may']);
+foreach (['notes_before_3', 'plugins_before_x', "{$world}_pack_1", 'plugins', '../plugins_before_9', 'plugins_before_9/x.jar'] as $name) {
+    is('not ours: '.json_encode($name), 404, ask($admin, $server, 'DELETE', '/kept', ['name' => $name])[0]);
+}
+is('without a name', 422, ask($admin, $server, 'DELETE', '/kept')[0]);
+is('deleted', 204, ask($admin, $server, 'DELETE', '/kept', ['name' => "{$world}_before_7"])[0]);
+$left = (new Node($server))->folder('');
+is('only that one is gone', [false, true, true, true], [isset($left["{$world}_before_7"]), isset($left["{$world}_nether_before_7"]), isset($left['plugins_before_9']), isset($left['notes_before_3'])]);
+
 // Wrong input
 $long = str_repeat('x', 1100);
 foreach ([
-    ['GET', '/search', ['source' => 'nowhere'] + $from], ['GET', '/search', ['source' => ['x']] + $from], ['GET', '/search', ['type' => 'x'] + $from], ['GET', '/search', $from + ['q' => $long]], ['GET', '/search', $from + ['sort' => 'x']], ['GET', '/search', $from + ['tag' => 'a"]']], ['GET', '/search', $from + ['page' => 0]], ['GET', '/search', $from + ['page' => 'x']], ['GET', '/search', ['type' => 'mod'] + $from],
+    ['GET', '/search', ['source' => 'nowhere'] + $from], ['GET', '/search', ['source' => ['x']] + $from], ['GET', '/search', ['type' => 'x'] + $from], ['GET', '/search', $from + ['q' => $long]], ['GET', '/search', $from + ['sort' => 'x']], ['GET', '/search', $from + ['tag' => 'a"]']], ['GET', '/search', $from + ['page' => 0]], ['GET', '/search', $from + ['page' => 'x']], ['GET', '/search', ['game' => '1.21;x'] + $from], ['GET', '/search', ['loader' => 'paper'] + $from], ['GET', '/inside', ['source' => 'modrinth', 'type' => 'modpack', 'id' => '../x', 'version' => 'x']],
     ['GET', '/project', $from], ['GET', '/project', $from + ['id' => '../user']], ['GET', '/project', $from + ['id' => 'a/b']], ['GET', '/project', $from + ['id' => "a\n"]], ['GET', '/version', $from + ['id' => 'fALzjamp', 'version' => '../x']],
     ['PUT', '/setup', ['software' => 'x', 'game' => null]], ['PUT', '/setup', ['software' => 'paper', 'game' => '1.21.4; rm']], ['PUT', '/setup', []],
     ['POST', '/plan', []], ['POST', '/plan', ['items' => 'x']], ['POST', '/plan', ['items' => [['source' => 'modrinth', 'project' => '../x', 'type' => 'plugin']]]], ['POST', '/plan', ['items' => [['source' => 'modrinth', 'project' => 'x', 'type' => 'modpack']]]], ['POST', '/plan', ['items' => array_fill(0, 31, $wanted['items'][0])]],
@@ -125,6 +154,25 @@ Change::query()->whereKey($lost->id)->update(['status' => 'running', 'updated_at
 is('one at a time', 409, ask($admin, $server, 'POST', '/remove', ['paths' => ['plugins/half.jar']])[0]);
 Illuminate\Support\Facades\Artisan::call('market:revive');
 is('revived', 'done', settled($admin, $server, ['id' => $lost->uuid])['status']);
+
+// A pack put here by Market 1.0, which kept no list of its files: written down as that version did, then taken off with this one.
+$node->write('mods/old-one.jar', 'a mod');
+$node->write('config/old-one.json', '{}');
+$old = Change::query()->create(['uuid' => (string) Illuminate\Support\Str::uuid(), 'server_id' => $server->id, 'user_id' => $admin->id, 'kind' => 'pack', 'status' => 'done', 'kept' => false, 'about' => [
+    'title' => 'Old pack', 'names' => ['Old pack 1.0'], 'icon' => null, 'project' => 'AAAAAAAA', 'number' => '1.0', 'pack' => ['url' => '', 'sums' => []], 'review' => ['game' => '1.21.4', 'loader' => 'fabric', 'files' => 1]]]);
+$old->plan([
+    ['act' => 'put', 'path' => 'mods/old-one.jar', 'data' => ['title' => 'old-one.jar', 'url' => 'https://cdn.modrinth.com/data/BBBBBBBB/versions/CCCCCCCC/old-one.jar', 'size' => 5, 'sums' => ['sha1' => sha1('a mod')], 'pack' => true, 'old' => [], 'origin' => null]],
+    ['act' => 'entry', 'path' => 'config/old-one.json', 'data' => ['title' => 'old-one.json', 'at' => 0, 'size' => 2, 'old' => [], 'origin' => null]],
+]);
+$old->steps()->update(['done' => true]);
+$pack = fn (): ?array => ask($admin, $server, 'GET', '/installed')[1]['pack'];
+is('a pack of Market 1.0', ['Old pack', '1.0', 2], [$pack()['title'] ?? null, $pack()['number'] ?? null, $pack()['files'] ?? null]);
+is('asked twice, written down once', 1, Market\Packed::query()->where('server_id', $server->id)->count());
+is('what taking it off means', 200, ask($admin, $server, 'GET', '/pack')[0]);
+$off = settled($admin, $server, ask($admin, $server, 'POST', '/pack/out', ['software' => false, 'backup' => false, 'start' => false])[1]);
+is('taken off: its mod, not a setting nobody can vouch for', ['done', null, '{}', null], [$off['status'], (new Node($server))->stat('mods/old-one.jar'), (new Node($server))->text('config/old-one.json'), $pack()]);
+$back = settled($admin, $server, ask($admin, $server, 'POST', "/changes/{$off['id']}/undo")[1]);
+is('and back', ['undone', 'a mod', 'Old pack'], [$back['status'], (new Node($server))->text('mods/old-one.jar'), $pack()['title'] ?? null]);
 
 foreach ([...$people, $stranger] as $person) {
     Subuser::query()->where('user_id', $person->id)->delete();

@@ -14,7 +14,8 @@ final class Hangar implements Source
 
     public function types(Setup $setup): array
     {
-        return isset($setup->about()['platform']) ? ['plugin'] : [];
+        // Software that loads no plugins may look through those for Paper. One that does, but is unknown here, has none of its own.
+        return isset($setup->about()['platform']) || ($setup->about()['game'] === 'minecraft' && in_array('plugin', $setup->types(), true) && ! $setup->can('plugin')) ? ['plugin'] : [];
     }
 
     public function sorts(): array
@@ -29,9 +30,9 @@ final class Hangar implements Source
 
     public function search(Setup $setup, string $type, array $want): array
     {
-        $platform = $setup->about()['platform'];
+        $platform = $setup->about()['platform'] ?? 'PAPER';
         $answer = Ask::json('hangar', self::AT.'/projects', [
-            'q' => $want['q'], 'limit' => 20, 'offset' => ($want['page'] - 1) * 20, 'platform' => $platform, 'category' => $want['tag'],
+            'q' => $want['q'], 'limit' => 20, 'offset' => ($want['page'] - 1) * 20, 'platform' => $platform, 'category' => $want['tag'], 'tag' => $setup->software === 'folia' ? 'SUPPORTS_FOLIA' : null,
             'version' => $want['fitting'] && $platform === 'PAPER' ? $setup->game : null,
             'sort' => ['relevance' => $want['q'] === '' ? '-downloads' : null, 'downloads' => '-downloads', 'updated' => '-updated', 'newest' => '-newest'][$want['sort']] ?? null,
         ], 5, keep: Sources::keep($want));

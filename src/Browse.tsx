@@ -1,6 +1,7 @@
 import { Badge, Button, Input, NamedIcon, Select, Switch } from '@pterodactyl/sdk';
 import { useEffect, useState } from 'react';
-import { useAsk, usePlace, useSoon, type Filters, type Found, type Hit, type Kind, type Place, type Start } from './api';
+import { useAsk, usePlace, type Filters, type Found, type Hit, type Kind, type Place, type Start } from './api';
+import { VersionsLink } from './Page';
 import { Install } from './Plan';
 import { Dot, Nothing, Out, Picture, Problem, Segments, useFormat, Waiting } from './parts';
 import { useWords } from './words';
@@ -8,7 +9,7 @@ import { useWords } from './words';
 /** What is chosen, or what fits best when nothing is. */
 export function choice(start: Start, place: Place): { source: string; type: Kind } {
     const types = start.setup.types.filter((type) => start.sources.some((source) => source.types.includes(type)));
-    const type = place.type && types.includes(place.type) ? place.type : (types[0] ?? 'plugin');
+    const type = place.type && types.includes(place.type) ? place.type : (types.find((one) => start.setup.loads.includes(one)) ?? types[0] ?? 'plugin');
     const sources = start.sources.filter((source) => source.types.includes(type));
     const source = sources.find((one) => one.id === place.source) ?? sources[0];
 
@@ -23,10 +24,13 @@ export default function Browse({ start }: { start: Start }) {
     const barred = [...start.barred.kinds.map((kind) => t(`kinds.${kind}`)), ...start.barred.sources];
     const [text, setText] = useState(place.q ?? '');
     const page = place.page ?? 1;
+    const pack = type === 'modpack';
+    const games = useAsk<{ games: string[] }>('/games', undefined, { stale: 3_600_000, enabled: pack });
+    const left = start.left.filter((one) => (one.why === 'software' ? type === 'plugin' : pack || type === 'mod'));
     const filters = useAsk<Filters>('/filters', { source, type }, { stale: 3_600_000 });
     const sorts = start.sources.find((one) => one.id === source)?.sorts ?? [];
     const sort = place.sort && sorts.includes(place.sort) ? place.sort : (sorts[0] ?? 'relevance');
-    const found = useAsk<Found>('/search', { source, type, q: place.q ?? '', sort, tag: place.tag ?? '', fitting: place.all ? 0 : 1, page }, { keep: true, stale: 300_000 });
+    const found = useAsk<Found>('/search', { source, type, q: place.q ?? '', sort, tag: place.tag ?? '', game: pack ? (place.game ?? '') : '', loader: pack ? (place.loader ?? '') : '', fitting: pack || place.all ? 0 : 1, page }, { keep: true, stale: 300_000 });
     const types = start.setup.types.filter((one) => start.sources.some((from) => from.types.includes(one)));
     const sources = start.sources.filter((one) => one.types.includes(type));
 
@@ -68,17 +72,33 @@ export default function Browse({ start }: { start: Start }) {
                             <Select value={sort} onChange={(value) => go({ ...place, sort: String(value), page: undefined })} options={sorts.map((value) => ({ value, label: t(`sorts.${value}`) }))} />
                         </div>
                     )}
-                    {!['umod', 'thunderstore', 'spiget'].includes(source) && <Switch checked={!place.all} onChange={(on) => go({ ...place, all: !on, page: undefined })} label={t('only_fitting')} />}
+                    {pack && (
+                        <>
+                            <div className='market-pick'>
+                                <Select value={place.game ?? ''} onChange={(value) => go({ ...place, type, game: String(value), page: undefined })} options={[{ value: '', label: t('pack.all_games') }, ...(games.data?.games ?? (place.game ? [place.game] : [])).map((value) => ({ value, label: value }))]} />
+                            </div>
+                            <div className='market-pick'>
+                                <Select value={place.loader ?? ''} onChange={(value) => go({ ...place, type, loader: String(value), page: undefined })} options={[{ value: '', label: t('pack.all_loaders') }, ...['fabric', 'forge', 'neoforge', 'quilt'].map((value) => ({ value, label: start.software[value] ?? value }))]} />
+                            </div>
+                        </>
+                    )}
+                    {!pack && start.setup.loads.includes(type) && !['umod', 'thunderstore', 'spiget'].includes(source) && <Switch checked={!place.all} onChange={(on) => go({ ...place, all: !on, page: undefined })} label={t('only_fitting')} />}
                 </div>
             </div>
+            <Kinds start={start} type={type} />
+            {left.map((one) => (
+                <p key={one.name} className='market-hint'>
+                    {t(`left.${one.why}`, { name: one.name, software: start.setup.label })}
+                </p>
+            ))}
             {source === 'spiget' && <p className='market-hint'>{t('spiget_hint')}</p>}
             {found.isPending ? (
                 <Waiting rows={6} tall />
             ) : found.error ? (
                 <Problem error={found.error} again={() => void found.refetch()} />
             ) : found.data.hits.length === 0 ? (
-                <Nothing title={t('none')} text={place.all ? t('none_text') : t('none_fitting')}>
-                    {!place.all && (
+                <Nothing title={t('none')} text={pack || place.all ? t('none_text') : t('none_fitting')}>
+                    {!pack && !place.all && (
                         <Button isSecondary onClick={() => go({ ...place, all: true, page: undefined })}>
                             {t('show_all')}
                         </Button>
@@ -98,7 +118,7 @@ export default function Browse({ start }: { start: Start }) {
                     </p>
                     <ul className='market-hits' data-old={found.isPlaceholderData}>
                         {found.data.hits.map((hit) => (
-                            <Card key={`${hit.source}:${hit.id}`} hit={hit} type={type} may={type === 'modpack' ? start.can.packs : start.can.install} onOpen={() => go({ ...place, type, source, project: hit.id })} />
+                            <Card key={`${hit.source}:${hit.id}`} hit={hit} may={pack ? start.can.packs : start.can.install && start.setup.loads.includes(type)} pack={pack} onOpen={() => go({ ...place, type, source, project: hit.id })} />
                         ))}
                     </ul>
                     <Pages page={page} pages={found.data.pages} onChange={(next) => go({ ...place, page: next === 1 ? undefined : next })} />
@@ -110,17 +130,28 @@ export default function Browse({ start }: { start: Start }) {
 
 export const tagName = (tag: string) => tag.replace(/[-_]/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase());
 
-function Card({ hit, type, may, onOpen }: { hit: Hit; type: Kind; may: boolean; onOpen: () => void }) {
+/** A kind the software of this server cannot load is shown all the same, with the one sentence about what it needs. */
+export function Kinds({ start, type }: { start: Start; type: Kind }) {
+    const { t } = useWords();
+    if (start.setup.loads.includes(type)) return start.setup.kind === 'proxy' ? <p className='market-hint'>{t('kind_proxy', { software: start.setup.label })}</p> : null;
+
+    return (
+        <p className='market-kind-needs'>
+            <Dot tone='busy' /> {t(`trouble.needs_${type}`, { software: start.setup.label })} {type === 'modpack' ? t('pack.brings') : <VersionsLink />}
+        </p>
+    );
+}
+
+function Card({ hit, may, pack, onOpen }: { hit: Hit; may: boolean; pack: boolean; onOpen: () => void }) {
     const { t } = useWords();
     const format = useFormat();
-    const soon = useSoon({ source: hit.source, type, id: hit.id });
 
     return (
         <li className='market-hit'>
             <Picture src={hit.icon} size={48} />
             <div className='market-hit-words'>
                 <h3>
-                    <button type='button' translate='no' className='market-hit-open' onClick={onOpen} {...soon}>
+                    <button type='button' translate='no' className='market-hit-open' onClick={onOpen}>
                         {hit.title}
                     </button>
                     {hit.author && <span className='market-hit-author' translate='no'>{hit.author}</span>}
@@ -146,7 +177,7 @@ function Card({ hit, type, may, onOpen }: { hit: Hit; type: Kind; may: boolean; 
                         </li>
                     ))}
                 </ul>
-                {(hit.fits === 'version' || hit.fits === 'software') && (
+                {!pack && hit.fits === 'version' && (
                     <p className='market-hit-fit'>
                         <Dot tone='busy' /> {t(`fits.${hit.fits}`)}
                     </p>

@@ -9,6 +9,8 @@ return [
         'on' => 'Switched on with Market: :names',
         'off' => 'Switched off with Market: :names',
         'pack' => 'Installed the modpack :names with Market',
+        'unpack' => 'Took off the modpack :names with Market',
+        'kept' => 'Deleted a kept folder with Market: :names',
         'undo' => 'Took back a change of Market: :names',
         'setup' => 'Told Market that this server runs :software :game',
         'failed' => 'Market could not finish :name: :reason',

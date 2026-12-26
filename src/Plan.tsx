@@ -1,8 +1,9 @@
-import { Button, Checkbox, Dialog } from '@pterodactyl/sdk';
+import { Button, Checkbox, Dialog, Select } from '@pterodactyl/sdk';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useApi, useStartChange, type Plan, type Wanted } from './api';
+import { useApi, useAsk, useStartChange, type Plan, type Wanted } from './api';
 import { Dot, Out, Picture, Problem, useFormat, useTrouble, Waiting } from './parts';
+import { mark } from './mark';
 import { useWords } from './words';
 
 /** The button that installs something: a pack is read first, everything else opens the plan. */
@@ -40,7 +41,7 @@ export function Install({ one, name, small, words, disabled }: { one: Wanted; na
 }
 
 /** Everything that would happen, before it happens. */
-export function PlanDialog({ wanted, onClose }: { wanted: Wanted[]; onClose: () => void }) {
+export function PlanDialog({ wanted, into, onClose }: { wanted: Wanted[]; into?: string; onClose: () => void }) {
     const { t } = useWords();
     const api = useApi();
     const format = useFormat();
@@ -48,8 +49,11 @@ export function PlanDialog({ wanted, onClose }: { wanted: Wanted[]; onClose: () 
     const [extra, setExtra] = useState<Wanted[]>([]);
     const [agreed, setAgreed] = useState<string[]>([]);
     const items = [...wanted, ...extra];
-    const plan = useQuery({ queryKey: ['market', api.uuid, '/plan', items], queryFn: () => api.send<Plan>('post', '/plan', { items }), placeholderData: keepPreviousData, staleTime: 0, gcTime: 0, retry: false });
-    const start = useStartChange<{ items: Wanted[]; key: string; agreed: string[] }>('post', () => '/install', onClose);
+    const worlds = useAsk<{ worlds: string[] }>('/worlds', undefined, { stale: 300_000, enabled: wanted.some((one) => one.type === 'datapack') });
+    const [world, setWorld] = useState<string | null>(into ?? null);
+    const main = worlds.data?.worlds[0];
+    const plan = useQuery({ queryKey: ['market', api.uuid, '/plan', items, world], queryFn: () => api.send<Plan>('post', '/plan', { items, world }), placeholderData: keepPreviousData, staleTime: 0, gcTime: 0, retry: false });
+    const start = useStartChange<{ items: Wanted[]; world: string | null; key: string; agreed: string[] }>('post', () => '/install', onClose);
     const changed = (start.error as { response?: { data?: { trouble?: string } } } | null)?.response?.data?.trouble === 'changed';
     const todo = plan.data?.items.filter((item) => item.does !== 'same') ?? [];
     const open = todo.filter((item) => item.there !== null && !agreed.includes(item.there));
@@ -59,7 +63,14 @@ export function PlanDialog({ wanted, onClose }: { wanted: Wanted[]; onClose: () 
 
     return (
         <Dialog open onClose={onClose} title={wanted.length === 1 && plan.data?.items[0] ? t(plan.data.items[0].older ? 'plan.older_one' : plan.data.items[0].does === 'update' ? 'plan.update_one' : 'plan.install_one', { name: plan.data.items[0].title }) : t('plan.title')}>
-            <div className='market-plan' data-old={plan.isPlaceholderData}>
+            <div ref={mark} className='market-plan' data-old={plan.isPlaceholderData}>
+                {(worlds.data?.worlds.length ?? 0) > 1 && (
+                    <div className='market-pack-version'>
+                        <span className='market-pack-label'>{t('pack.world')}</span>
+                        <Select value={world ?? main!} onChange={(value) => setWorld(value === main ? null : String(value))} options={worlds.data!.worlds.map((value) => ({ value, label: value }))} />
+                        {world !== null && <p className='market-quiet'>{t('plan.other_world', { world: main! })}</p>}
+                    </div>
+                )}
                 {plan.isPending ? (
                     <Waiting rows={3} />
                 ) : plan.error ? (
@@ -155,7 +166,7 @@ export function PlanDialog({ wanted, onClose }: { wanted: Wanted[]; onClose: () 
                         {t('plan.look_again')}
                     </Button>
                 ) : (
-                    <Button isLoading={start.isPending} disabled={start.isPending || plan.isPlaceholderData || todo.length === 0 || open.length > 0} onClick={() => start.mutate({ items, key: plan.data!.key, agreed })}>
+                    <Button isLoading={start.isPending} disabled={start.isPending || plan.isPlaceholderData || todo.length === 0 || open.length > 0} onClick={() => start.mutate({ items, world, key: plan.data!.key, agreed })}>
                         {todo.length === 1 && todo[0].older ? t('plan.older_go') : todo.length > 0 && todo.every((item) => item.does === 'update') ? t('update') : todo.length > 1 ? t('plan.install_count', { count: todo.length }) : t('install')}
                     </Button>
                 )}

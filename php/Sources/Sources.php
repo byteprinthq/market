@@ -53,6 +53,29 @@ final class Sources
         return $found;
     }
 
+    /**
+     * Which sources have nothing in their lists here although they know the game, and why: software (their plugins are not said to run on it) or key
+     * (the owner of the panel has not entered one). Said on the page, so nobody wonders.
+     *
+     * @return list<array{name: string, why: 'software'|'key'}>
+     */
+    public static function left(Setup $setup): array
+    {
+        $left = [];
+        if ($setup->about()['game'] === 'minecraft' && $setup->software !== null && $setup->can('plugin')) {
+            foreach (['hangar', 'spiget'] as $id) {
+                if (self::on($id) && (new (self::ALL[$id][1]))->types($setup) === []) {
+                    $left[] = ['name' => self::ALL[$id][0], 'why' => 'software'];
+                }
+            }
+        }
+        if ($setup->about()['game'] === 'minecraft' && ! self::on('curseforge')) {
+            $left[] = ['name' => 'CurseForge', 'why' => 'key'];
+        }
+
+        return $left;
+    }
+
     /** Is this one the owner has shut out? Written as a link, as source:name, or as the bare name. @param array{source: string, id: string, slug?: string, link?: string} $one */
     public static function blocked(array $one): bool
     {

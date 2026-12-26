@@ -9,6 +9,8 @@ return [
         'on' => 'Mit Market eingeschaltet: :names',
         'off' => 'Mit Market ausgeschaltet: :names',
         'pack' => 'Modpack :names mit Market installiert',
+        'unpack' => 'Modpack :names mit Market entfernt',
+        'kept' => 'Aufgehobenen Ordner mit Market gelöscht: :names',
         'undo' => 'Änderung von Market zurückgenommen: :names',
         'setup' => 'Market gesagt, dass dieser Server mit :software :game läuft',
         'failed' => 'Market konnte :name nicht abschließen: :reason',

@@ -25,7 +25,7 @@ final class Shelf
 
     public static function limit(): int
     {
-        return max(1, (int) Extensions::settings('market')->get('max_mb', 100)) * 1024 * 1024;
+        return max(1, (int) Extensions::settings('market')->get('max_mb', 256)) * 1024 * 1024;
     }
 
     /** @return array<string, string> folder by kind */
@@ -33,7 +33,7 @@ final class Shelf
     {
         $found = [];
         foreach (['plugin', 'mod', 'datapack'] as $type) {
-            if (in_array($type, $this->setup->types(), true) && ($folder = $this->setup->folderFor($type)) !== null) {
+            if ($this->setup->can($type) && ($folder = $this->setup->folderFor($type)) !== null) {
                 $found[$type] = $folder;
             }
         }
@@ -41,12 +41,30 @@ final class Shelf
         return $found;
     }
 
+    /**
+     * Every folder to look into: also the data packs somebody has put into another world with Market.
+     *
+     * @return array<string, string> kind by folder
+     */
+    public function places(): array
+    {
+        $places = array_flip($this->folders());
+        if (isset($this->folders()['datapack'])) {
+            foreach (Known::query()->where('server_id', $this->server->id)->where('path', 'like', '%/datapacks/%')->pluck('path') as $path) {
+                $places[Node::parent($path)] ??= 'datapack';
+            }
+        }
+
+        return $places;
+    }
+
     /** @return list<array<string, mixed>> */
     public function all(): array
     {
         $known = Known::query()->where('server_id', $this->server->id)->get()->keyBy('path');
         $found = [];
-        foreach ($this->folders() as $type => $folder) {
+        foreach ($this->places() as $folder => $type) {
+            $folder = (string) $folder;
             foreach ($this->node->folder($folder) as $name => $file) {
                 $name = (string) $name;
                 $path = "$folder/$name";
@@ -57,7 +75,7 @@ final class Shelf
                 $same = $row !== null && ($file['folder'] || ($row->size === $file['size'] && $row->modified === $file['modified']));
                 $found[] = [
                     'path' => $path, 'name' => $name, 'type' => $type, 'size' => $file['folder'] ? null : $file['size'], 'modified' => $file['modified'], 'folder' => $file['folder'],
-                    'off' => str_ends_with($name, self::OFF),
+                    'off' => str_ends_with($name, self::OFF), 'settings' => $same ? $this->settings($type, $folder, $row->about['name'] ?? '') : null,
                     'read' => $file['folder'] || ($same && $row->sha1 !== null && ($row->origin !== null || $row->asked_at !== null)) || $file['size'] > self::limit(),
                     'about' => $same ? $row->about : null, 'origin' => $same ? $row->origin : null, 'sha1' => $same ? $row->sha1 : null,
                 ];
@@ -77,8 +95,15 @@ final class Shelf
     public function gone(array $files): array
     {
         $there = array_fill_keys(array_column($files, 'path'), true);
+        $places = $this->places();
 
-        return Known::query()->where('server_id', $this->server->id)->get(['id', 'path'])->filter(fn (Known $row): bool => in_array(Node::parent($row->path), $this->folders(), true) && ! isset($there[$row->path]))->pluck('id')->all();
+        return Known::query()->where('server_id', $this->server->id)->get(['id', 'path'])->filter(fn (Known $row): bool => isset($places[Node::parent($row->path)]) && ! isset($there[$row->path]))->pluck('id')->all();
+    }
+
+    /** The folder a plugin keeps its settings and data in: beside it, with the name it gives itself. */
+    private function settings(string $type, string $folder, string $name): ?string
+    {
+        return $type === 'plugin' && $name !== '' && Names::isPath($name) && ! str_contains($name, '/') && ($this->node->stat("$folder/$name")['folder'] ?? false) ? "$folder/$name" : null;
     }
 
     private function belongs(string $type, string $name, bool $folder): bool
@@ -147,8 +172,9 @@ final class Shelf
             }
         }
         $left = $rows->count();
+        $places = $this->places();
         foreach ($rows as $row) {
-            $type = array_search(Node::parent($row->path), $this->folders(), true) ?: 'mod';
+            $type = $places[Node::parent($row->path)] ?? 'mod';
             $version = $found[$row->sha1] ?? null;
             $hit = $version === null ? null : ($projects[$version['project']] ?? null);
             $sha256 = $row->about['sha256'] ?? null;
@@ -199,7 +225,12 @@ final class Shelf
             Cache::forget($key);
         }
 
-        return Cache::remember($key, 1800, fn (): array => $this->newer());
+        return Cache::remember($key, 1800, function (): array {
+            $found = $this->newer();
+            Look::found($this->server, count($found));
+
+            return $found;
+        });
     }
 
     /** The same without asking anybody: null when it is not known now. @return array<string, array{id: string, number: string}>|null */

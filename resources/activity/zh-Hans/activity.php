@@ -9,6 +9,8 @@ return [
         'on' => '通过 Market 启用：:names',
         'off' => '通过 Market 停用：:names',
         'pack' => '通过 Market 安装整合包 :names',
+        'unpack' => '已通过 Market 移除整合包 :names',
+        'kept' => '通过 Market 删除了保留的文件夹：:names',
         'undo' => '撤销了 Market 的更改：:names',
         'setup' => '告知 Market 此服务器运行 :software :game',
         'failed' => 'Market 未能完成 :name：:reason',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Market;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,9 +34,10 @@ final class Change extends Model
     public const array BUSY = ['reading', 'waiting', 'running', 'undoing'];
 
     /** Changes whose job got lost, as after a restart of the panel. One question on the index of status and time. */
-    public static function stalled(): \Illuminate\Database\Eloquent\Builder
+    public static function stalled(): Builder
     {
-        return self::query()->whereIn('status', self::BUSY)->where('updated_at', '<', now()->subSeconds(150));
+        return self::query()->where(fn (Builder $query) => $query->whereIn('status', self::BUSY)->where('updated_at', '<', now()->subSeconds(150)))
+            ->orWhere(fn (Builder $query) => $query->where('status', 'review')->whereJsonDoesntContainKey('about->review->contents'));
     }
 
     /** Asked by the scheduler every minute, so that nothing is started while there is nothing to do. False while the table is missing. */
@@ -46,6 +48,12 @@ final class Change extends Model
         } catch (\Illuminate\Database\QueryException) {
             return false;
         }
+    }
+
+    /** A pack that Market 1.0 has read: its summary lacks what the page shows now, so the pack is read once more. */
+    public function outdated(): bool
+    {
+        return $this->status === 'review' && ! isset($this->about['review']['contents']);
     }
 
     protected $table = 'market_changes';
@@ -131,6 +139,12 @@ final class Change extends Model
         return "$folder/{$this->uuid}.zip";
     }
 
+    /** The pack its makers offer for servers, beside the one for players (CurseForge). */
+    public function side(): string
+    {
+        return $this->pack().'.server';
+    }
+
     /** Can it be taken back now? Not when a newer change has touched the same files: that one has to go first. */
     public function undoable(): bool
     {
@@ -167,7 +181,7 @@ final class Change extends Model
     private function touched(): array
     {
         // The list of changes asks for the same ones again and again.
-        return self::$seen["{$this->id} {$this->status} {$this->updated_at}"] ??= $this->steps()->where('done', true)->get()->flatMap(fn (Step $step): array => [$step->path, ...($step->data['old'] ?? []), ...(isset($step->data['to']) ? [$step->data['to']] : [])])->all();
+        return self::$seen["{$this->id} {$this->status} {$this->updated_at}"] ??= $this->steps()->where('done', true)->get()->flatMap(fn (Step $step): array => $step->path === '' ? [] : [$step->path, ...($step->data['old'] ?? []), ...(isset($step->data['to']) ? [$step->data['to']] : [])])->all();
     }
 
     /** @return array<string, mixed> */
@@ -176,9 +190,16 @@ final class Change extends Model
         $count = in_array($this->status, ['done', 'undone', 'review', 'reading'], true) ? [1, 1] : [(int) $this->steps()->where('done', true)->count(), (int) $this->steps()->count()];
         $undoing = in_array($this->status, ['undoing', 'undone'], true);
         $stuck = $this->stuck();
+        $status = $this->outdated() ? 'reading' : $this->status;
+        $about = array_diff_key($this->about, ['agreed' => 1, 'pack' => 1, 'side' => 1, 'steps' => 1, 'back_by' => 1, 'picture' => 1, 'many' => 1, 'moving' => 1, 'single' => 1]);
+        if (isset($about['review']) && $status !== 'review') {
+            // The lists of names are for the summary only; the history would be heavy with them.
+            $about['review'] = array_intersect_key($about['review'], ['byhand' => 1]);
+        }
+        $now = in_array($this->status, self::BUSY, true) && in_array($this->kind, ['pack', 'unpack'], true) ? $this->steps()->reorder('place', $undoing ? 'desc' : 'asc')->where('done', $undoing)->value('act') : null;
 
         return [
-            'id' => $this->uuid, 'kind' => $this->kind, 'status' => $this->status, 'about' => array_diff_key($this->about, ['agreed' => 1, 'pack' => 1, 'steps' => 1]), 'trouble' => $this->trouble,
+            'id' => $this->uuid, 'kind' => $this->kind, 'status' => $status, 'about' => $about, 'step' => $now, 'trouble' => $this->trouble,
             'done' => $undoing ? max(0, ($this->about['steps'] ?? $count[1]) - $count[0]) : $count[0], 'total' => $undoing ? ($this->about['steps'] ?? $count[1]) : $count[1],
             'undo' => $stuck === null && in_array($this->status, ['done', 'failed'], true), 'stuck' => $stuck, 'person' => $this->user?->username, 'at' => $this->created_at?->toIso8601String(), 'ended' => in_array($this->status, self::BUSY, true) ? null : $this->updated_at?->toIso8601String(),
         ];

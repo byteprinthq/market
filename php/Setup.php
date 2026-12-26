@@ -11,17 +11,20 @@ use Pterodactyl\Models\Server;
 /** What a server is: its software, its game version and where its files belong. Found in its files, or chosen by a person. */
 final readonly class Setup
 {
+    /** Every kind there is for the game. What the software of a server cannot load is shown as well, with what it needs. */
+    private const array KINDS = ['plugin', 'mod', 'modpack', 'datapack', 'resourcepack'];
+
     private const array PLUGINS = ['plugin', 'datapack', 'resourcepack'];
 
     private const array MODS = ['mod', 'modpack', 'datapack', 'resourcepack'];
 
     /**
-     * loaders: the names Modrinth has for what this software can load. platform: the name Hangar has. store: which list Spigot's or CurseForge's things come from.
+     * types: what it loads. loaders: the names Modrinth has for what this software can load. platform: the name Hangar has. store: which list Spigot's or CurseForge's things come from.
      */
     public const array SOFTWARE = [
         'paper' => ['label' => 'Paper', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['paper', 'spigot', 'bukkit'], 'platform' => 'PAPER', 'store' => 'spigot'],
         'purpur' => ['label' => 'Purpur', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['purpur', 'paper', 'spigot', 'bukkit'], 'platform' => 'PAPER', 'store' => 'spigot'],
-        'folia' => ['label' => 'Folia', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['folia']],
+        'folia' => ['label' => 'Folia', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['folia'], 'platform' => 'PAPER'],
         'spigot' => ['label' => 'Spigot', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['spigot', 'bukkit'], 'store' => 'spigot'],
         'bukkit' => ['label' => 'CraftBukkit', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['bukkit'], 'store' => 'spigot'],
         'velocity' => ['label' => 'Velocity', 'game' => 'proxy', 'types' => ['plugin'], 'folder' => 'plugins', 'loaders' => ['velocity'], 'platform' => 'VELOCITY'],
@@ -32,7 +35,8 @@ final readonly class Setup
         'forge' => ['label' => 'Forge', 'game' => 'minecraft', 'types' => self::MODS, 'folder' => 'mods', 'loaders' => ['forge'], 'store' => 'mods'],
         'neoforge' => ['label' => 'NeoForge', 'game' => 'minecraft', 'types' => self::MODS, 'folder' => 'mods', 'loaders' => ['neoforge'], 'store' => 'mods'],
         'sponge' => ['label' => 'Sponge', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'mods', 'loaders' => ['sponge']],
-        'vanilla' => ['label' => 'Vanilla', 'game' => 'minecraft', 'types' => ['datapack', 'resourcepack', 'modpack'], 'folder' => null, 'loaders' => []],
+        'mohist' => ['label' => 'Mohist', 'game' => 'minecraft', 'types' => ['plugin', 'mod', 'datapack', 'resourcepack'], 'folder' => 'plugins', 'mods' => 'mods', 'loaders' => ['paper', 'spigot', 'bukkit'], 'modloaders' => ['forge'], 'store' => 'spigot'],
+        'vanilla' => ['label' => 'Vanilla', 'game' => 'minecraft', 'types' => ['datapack', 'resourcepack'], 'folder' => null, 'loaders' => []],
         'rust' => ['label' => 'Rust', 'game' => 'rust', 'types' => ['plugin'], 'folder' => 'oxide/plugins', 'loaders' => []],
         'valheim' => ['label' => 'Valheim', 'game' => 'valheim', 'types' => ['mod'], 'folder' => 'BepInEx/plugins', 'loaders' => []],
     ];
@@ -52,7 +56,7 @@ final readonly class Setup
     public static function of(Server $server, ?Node $node = null): self
     {
         $chosen = Extensions::settings('market')->forServer($server)->get('setup', []);
-        $found = Cache::remember("market:setup:{$server->id}", 60, function () use ($server, $node): array {
+        $found = Cache::remember(self::place($server), 60, function () use ($server, $node): array {
             $found = self::look($server, $node ?? new Node($server));
             Cache::put("market:setup-before:{$server->id}", $found, 86400);
 
@@ -68,13 +72,21 @@ final readonly class Setup
      */
     public static function soon(Server $server): self
     {
-        $before = Cache::get("market:setup:{$server->id}") ?? Cache::get("market:setup-before:{$server->id}");
+        $before = Cache::get(self::place($server)) ?? Cache::get("market:setup-before:{$server->id}");
         if (! is_array($before)) {
             return self::of($server);
         }
         $chosen = Extensions::settings('market')->forServer($server)->get('setup', []);
 
         return self::settle($before, is_array($chosen) ? $chosen : []);
+    }
+
+    /** Another place after every change the extension Versions has made: what was found before it is wrong from that moment on. */
+    private static function place(Server $server): string
+    {
+        $last = Versioned::there() === 'none' ? null : \Versions\Change::query()->where('server_id', $server->id)->where('status', 'done')->max('id');
+
+        return "market:setup:{$server->id}".($last === null ? '' : ":$last");
     }
 
     /** Two of them are the same when this is. */
@@ -91,7 +103,7 @@ final readonly class Setup
 
     public static function forget(Server $server): void
     {
-        Cache::forget("market:setup:{$server->id}");
+        Cache::forget(self::place($server));
         Cache::forget("market:setup-before:{$server->id}");
     }
 
@@ -100,11 +112,17 @@ final readonly class Setup
     {
         $eggs = array_map(intval(...), (array) Extensions::settings('market')->get('eggs', []));
         if ($eggs !== []) {
-            return in_array($server->egg_id, $eggs, true);
+            return in_array($server->egg_id, $eggs, true) || self::led($server);
         }
         $about = strtolower($server->egg->name.' '.$server->startup);
 
-        return in_array('eula', $server->egg->features ?? [], true) || preg_match('/minecraft|\.jar|velocity|bungee|rust(?!desk)|valheim/', $about) === 1;
+        return in_array('eula', $server->egg->features ?? [], true) || preg_match('/minecraft|\.jar|velocity|bungee|rust(?!desk)|valheim|forge|fabric|quilt|server_jarfile/', $about) === 1 || self::led($server);
+    }
+
+    /** A pack may have brought the server to another egg. Whoever installed it must be able to take it back here. */
+    private static function led(Server $server): bool
+    {
+        return Change::query()->where('server_id', $server->id)->where('kind', 'pack')->whereNotIn('status', ['review', 'undone'])->exists();
     }
 
     /** @param array{software: ?string, game: ?string, world: string, why: list<string>, plugins: string} $found */
@@ -140,6 +158,14 @@ final readonly class Setup
         // and the extension Versions has read it.
         if ($software === null && ($is = self::serverFile($server)) !== null) {
             [$software, $game, $why] = [$is['software'], $is['game'], ['jar']];
+        }
+        // Started from the arguments of Forge or NeoForge: then a history of Paper beside them is an old one.
+        if ($software === null && $has('libraries') && str_contains($server->startup, 'unix_args.txt')) {
+            foreach (['neoforge' => 'libraries/net/neoforged/neoforge', 'forge' => 'libraries/net/minecraftforge/forge'] as $loader => $folder) {
+                if ($software === null && $node->folder($folder) !== []) {
+                    [$software, $why] = [$loader, ['files']];
+                }
+            }
         }
         if ($software === null && $has('version_history.json') && ($said = json_decode($node->text('version_history.json') ?? '', true)['currentVersion'] ?? null)) {
             [$software, $game] = self::history((string) $said, $has('purpur.yml'));
@@ -193,6 +219,11 @@ final readonly class Setup
             return null;
         }
         $now = rescue(fn (): ?array => app(\Versions\Running::class)->known($server), null, false);
+        if ($now === null) {
+            // It reads the new file still. What it has put there a moment ago is what is there; the notes of the old software say something else.
+            $last = \Versions\Change::query()->where('server_id', $server->id)->where('status', 'done')->latest('id')->first();
+            $now = $last?->finished_at?->gt(now()->subMinutes(10)) ? ['state' => 'known', 'software' => $last->to['software'] ?? null, 'version' => $last->to['version'] ?? ''] : null;
+        }
         $software = $now['software'] ?? null;
         if (($now['state'] ?? null) !== 'known' || ! isset(self::SOFTWARE[$software])) {
             return null;
@@ -213,7 +244,7 @@ final readonly class Setup
 
     public static function named(string $text): ?string
     {
-        foreach (['purpur', 'folia', 'velocity', 'waterfall', 'bungee' => 'bungeecord', 'neoforge', 'forge', 'quilt', 'fabric', 'sponge', 'paper', 'spigot', 'craftbukkit' => 'bukkit', 'vanilla', 'rustdedicated' => 'rust', 'valheim'] as $word => $software) {
+        foreach (['purpur', 'folia', 'velocity', 'waterfall', 'bungee' => 'bungeecord', 'mohist', 'neoforge', 'forge', 'quilt', 'fabric', 'sponge', 'paper', 'spigot', 'craftbukkit' => 'bukkit', 'vanilla', 'rustdedicated' => 'rust', 'valheim'] as $word => $software) {
             if (preg_match('/(?<![a-z])'.(is_int($word) ? $software : $word).'/i', $text)) {
                 return $software;
             }
@@ -286,17 +317,34 @@ final readonly class Setup
         return self::SOFTWARE[$this->software] ?? ['label' => '', 'game' => 'minecraft', 'types' => [], 'folder' => null, 'loaders' => []];
     }
 
-    /** @return list<string> */
+    /** What can be looked through here: for a Minecraft server everything there is for the game. @return list<string> */
     public function types(): array
     {
+        return isset(self::SOFTWARE[$this->software]) && $this->about()['game'] === 'minecraft' ? self::KINDS : $this->about()['types'];
+    }
+
+    /** What this software can load, and so what can be put on the server as it is now. @return list<string> */
+    public function loads(): array
+    {
         return $this->about()['types'];
+    }
+
+    public function can(string $type): bool
+    {
+        return in_array($type, $this->loads(), true);
+    }
+
+    /** The same server, but with its data packs in another of its worlds. */
+    public function in(string $world): self
+    {
+        return new self($this->software, $this->game, $world, $this->chosen, $this->why, $this->plugins);
     }
 
     /** The folder things of this kind belong into; null for what is no file on the server. */
     public function folderFor(string $type): ?string
     {
         return match ($type) {
-            'plugin', 'mod' => $this->plugins !== '' ? $this->plugins : $this->about()['folder'],
+            'plugin', 'mod' => $this->plugins !== '' ? $this->plugins : ($type === 'mod' ? $this->about()['mods'] ?? $this->about()['folder'] : $this->about()['folder']),
             'datapack' => $this->world.'/datapacks',
             default => null,
         };
@@ -308,13 +356,17 @@ final readonly class Setup
         return match ($type) {
             'datapack' => ['datapack'],
             'resourcepack' => ['minecraft'],
-            default => $this->about()['loaders'],
+            // A list of things this software cannot load is not narrowed down to nothing: it is there to be looked through.
+            default => ! $this->can($type) ? [] : ($type === 'mod' ? $this->about()['modloaders'] ?? $this->about()['loaders'] : $this->about()['loaders']),
         };
     }
 
     /** yes, version (made for another one), software (made for something else) @param array{games: list<string>, loaders: list<string>} $version */
     public function fits(array $version, string $type): string
     {
+        if (! $this->can($type) && $this->software !== null) {
+            return 'software';
+        }
         $loaders = $this->loadersFor($type);
         if ($version['loaders'] !== [] && $loaders !== [] && array_intersect($loaders, $version['loaders']) === []) {
             return 'software';
@@ -331,6 +383,6 @@ final readonly class Setup
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        return ['software' => $this->software, 'label' => $this->about()['label'], 'game' => $this->game, 'kind' => $this->about()['game'], 'chosen' => $this->chosen, 'why' => $this->why, 'types' => $this->types(), 'folder' => $this->folderFor('plugin'), 'world' => $this->world];
+        return ['software' => $this->software, 'label' => $this->about()['label'], 'game' => $this->game, 'kind' => $this->about()['game'], 'chosen' => $this->chosen, 'why' => $this->why, 'types' => $this->types(), 'loads' => $this->loads(), 'folder' => $this->folderFor('plugin'), 'world' => $this->world];
     }
 }

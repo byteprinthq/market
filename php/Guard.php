@@ -19,7 +19,7 @@ final class Guard
     ];
 
     /** Which right a change needs, to take it back or to go on with it. */
-    private const array KINDS = ['install' => 'install', 'update' => 'install', 'remove' => 'manage', 'switch' => 'manage', 'pack' => 'packs'];
+    private const array KINDS = ['install' => 'install', 'update' => 'install', 'remove' => 'manage', 'switch' => 'manage', 'pack' => 'packs', 'unpack' => 'packs'];
 
     public static function can(Request $request, Server $server, string $what): bool
     {

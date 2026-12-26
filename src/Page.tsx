@@ -1,4 +1,4 @@
-import { Button, Dialog, NamedIcon, PageHeading, PanelLink, resolvePanelDestination, Select, ServerContentBlock, usePanelLocation } from '@pterodactyl/sdk';
+import { Button, Dialog, NamedIcon, PageHeading, PanelLink, resolvePanelDestination, Select, ServerContentBlock, useCurrentUser, usePanelLocation } from '@pterodactyl/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useApi, useAsk, useInstalled, usePlace, useRefresh, useSameServer, useStart, type Setup, type Start, type Updates } from './api';
@@ -8,6 +8,7 @@ import Installed from './Installed';
 import { Nothing, Problem, useTrouble, Waiting } from './parts';
 import Project from './Project';
 import Running from './Running';
+import { mark } from './mark';
 import { useWords } from './words';
 
 export default function Page() {
@@ -125,6 +126,17 @@ export function VersionsLink() {
     );
 }
 
+/** Where the owner of the panel allows a software, or finds an egg for it, for the one person who can. */
+export function EggsLink({ none }: { none: boolean }) {
+    const { t } = useWords();
+
+    return useCurrentUser().rootAdmin ? (
+        <PanelLink className='market-link' destination={{ to: none ? '/panel/eggs/catalog' : '/panel/eggs' }}>
+            {t('pack.eggs')}
+        </PanelLink>
+    ) : null;
+}
+
 function Choose({ start, onClose }: { start: Start; onClose: () => void }) {
     const { t } = useWords();
     const api = useApi();
@@ -156,7 +168,7 @@ function Choose({ start, onClose }: { start: Start; onClose: () => void }) {
 
     return (
         <Dialog open onClose={onClose} title={t('setup.title')} description={t('setup.text')}>
-            <div className='market-form'>
+            <div ref={mark} className='market-form'>
                 <label htmlFor='market-software'>{t('setup.software')}</label>
                 <Select id='market-software' value={software} onChange={(value) => setSoftware(String(value))} options={Object.entries(start.software).map(([value, label]) => ({ value, label }))} />
                 {java && (

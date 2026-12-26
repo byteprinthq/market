@@ -13,6 +13,8 @@ Route::get('/filters', [BrowseController::class, 'filters']);
 Route::get('/search', [BrowseController::class, 'search']);
 Route::get('/project', [BrowseController::class, 'project']);
 Route::get('/versions', [BrowseController::class, 'versions']);
+Route::get('/worlds', [BrowseController::class, 'worlds']);
+Route::get('/inside', [BrowseController::class, 'inside']);
 Route::get('/version', [BrowseController::class, 'version']);
 
 Route::get('/installed', [ManageController::class, 'installed']);
@@ -24,8 +26,14 @@ Route::post('/remove', [ManageController::class, 'remove']);
 Route::post('/switch', [ManageController::class, 'switch']);
 
 Route::post('/packs', [ManageController::class, 'readPack']);
+Route::get('/packs/{change}', [ManageController::class, 'planPack'])->whereUuid('change');
+Route::get('/pack', [ManageController::class, 'planOut']);
+Route::post('/pack/out', [ManageController::class, 'out']);
 Route::post('/packs/{change}', [ManageController::class, 'startPack'])->whereUuid('change');
 Route::delete('/packs/{change}', [ManageController::class, 'dropPack'])->whereUuid('change');
+
+Route::get('/kept', [ManageController::class, 'kept']);
+Route::delete('/kept', [ManageController::class, 'deleteKept']);
 
 Route::get('/changes', [BrowseController::class, 'changes']);
 Route::get('/changes/{change}', [BrowseController::class, 'change'])->whereUuid('change');

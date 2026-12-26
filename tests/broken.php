@@ -34,8 +34,8 @@ $change = Change::query()->where('uuid', $said['id'])->first();
 (new Worker($change))->run();
 $review = $change->refresh()->about['review'];
 echo json_encode($review, 320)."\n";
-is('read', ['review', true, ['server.properties'], ['config/c2me.toml'], 1], [$change->status, $review['fits'], $review['left'], $review['replaces'], $review['others']]);
-is('agreed', 202, $do('POST', "/packs/{$change->uuid}", ['aside' => true, 'backup' => false])[0]);
+is('read', ['review', ['server.properties'], ['config/c2me.toml'], 1], [$change->status, $review['left'], $review['replaces'], $review['others']]);
+is('agreed', 202, $do('POST', "/packs/{$change->uuid}", ['aside' => true, 'backup' => false, 'tight' => true])[0]);
 
 $kill = function (string $until) use ($change): int {
     for ($killed = 0; $change->refresh()->status !== $until && $killed < 400; $killed++) {

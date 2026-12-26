@@ -9,6 +9,8 @@ return [
         'on' => 'فعّل عبر المتجر: :names',
         'off' => 'عطّل عبر المتجر: :names',
         'pack' => 'ثبّت حزمة المودات :names عبر المتجر',
+        'unpack' => 'أُزيلت حزمة التعديلات :names عبر Market',
+        'kept' => 'حُذف مجلد محفوظ عبر Market: :names',
         'undo' => 'تراجع عن تغيير في المتجر: :names',
         'setup' => 'أخبر المتجر أن الخادم يعمل بـ :software :game',
         'failed' => 'لم يتمكن المتجر من إنهاء :name: :reason',

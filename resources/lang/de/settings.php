@@ -48,6 +48,10 @@ return [
         'label' => 'Tage, an denen sich eine Änderung zurücknehmen lässt',
         'help' => 'Die alten Dateien warten im Ordner .market des Servers und zählen zu seinem Speicherplatz.',
     ],
+    'look' => [
+        'label' => 'Jeden Tag nach neueren Versionen sehen',
+        'help' => 'Eine kleine Zahl im Menü zeigt, wie viele es gibt. Nichts wird je von selbst aktualisiert.',
+    ],
     'blocked' => [
         'label' => 'Gesperrte Projekte',
         'help' => 'Ein Link zur Projektseite oder der Name aus ihrer Adresse. Niemand kann diese finden oder installieren.',

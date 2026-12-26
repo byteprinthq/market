@@ -7,12 +7,11 @@ namespace Market;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Market\Sources\CurseForge;
 use Market\Sources\Sources;
-use Pterodactyl\Contracts\Backups\InitiatesBackups;
-use Pterodactyl\Exceptions\Service\Backup\TooManyBackupsException;
 use Pterodactyl\Facades\Activity;
 use Pterodactyl\Models\Server;
-use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
+use Versions\Versions;
 
 /** What is on the server, and everything that changes it. */
 final class ManageController
@@ -34,6 +33,7 @@ final class ManageController
             // Goes along when it is known, so nobody has to ask a second time.
             'updates' => array_any($files, fn (array $one): bool => ! $one['read']) || ($known = $shelf->updatesKnown()) === null ? null : (object) $known,
             'setup' => Setup::of($server, $node)->key(),
+            'pack' => Packed::current($server)?->toShow(),
         ]);
     }
 
@@ -95,13 +95,17 @@ final class ManageController
     public function remove(Request $request, Server $server): JsonResponse
     {
         Guard::let($request, $server, 'manage');
-        $want = $request->validate(['paths' => ['required_without:resourcepack', 'array', 'min:1', 'max:100'], 'paths.*' => ['string', 'max:1000', 'distinct'], 'resourcepack' => ['boolean']]);
+        $want = $request->validate(['paths' => ['required_without:resourcepack', 'array', 'min:1', 'max:100'], 'paths.*' => ['string', 'max:1000', 'distinct'], 'settings' => ['boolean'], 'resourcepack' => ['boolean']]);
         if ($want['resourcepack'] ?? false) {
             $steps = [['act' => 'lines', 'path' => 'server.properties', 'data' => ['set' => ['resource-pack' => '', 'resource-pack-sha1' => '', 'resource-pack-id' => null]]]];
             $names = [$this->resourcepack($server, new Node($server))['title'] ?? throw new Trouble('missing', ['name' => 'resource-pack'])];
         } else {
             $files = $this->pick($server, $want['paths']);
-            $steps = array_map(fn (array $one): array => ['act' => 'aside', 'path' => $one['path'], 'data' => []], $files);
+            $paths = array_column($files, 'path');
+            if ($want['settings'] ?? false) {
+                array_push($paths, ...array_values(array_unique(array_filter(array_column($files, 'settings')))));
+            }
+            $steps = array_map(fn (string $path): array => ['act' => 'aside', 'path' => $path, 'data' => []], $paths);
             $names = array_map($this->name(...), $files);
         }
         $change = Change::begin($server, $request->user(), 'remove', ['title' => $this->title($names), 'names' => $names], $steps);
@@ -135,11 +139,11 @@ final class ManageController
     public function readPack(Request $request, Server $server): JsonResponse
     {
         Guard::let($request, $server, 'packs');
-        $want = $request->validate(['source' => ['required', 'in:modrinth'], 'project' => ['required', 'string', 'regex:/^[\w.-]{1,64}$/D'], 'version' => ['nullable', 'string', 'regex:/^[\w.-]{1,64}$/D']]);
+        $want = $request->validate(['source' => ['required', 'in:modrinth,curseforge'], 'project' => ['required', 'string', 'regex:/^[\w.-]{1,64}$/D'], 'version' => ['nullable', 'string', 'regex:/^[\w.-]{1,64}$/D']]);
         Change::free($server);
         $setup = Setup::of($server);
-        $from = Sources::get('modrinth');
-        Limits::check($server, 'modrinth', 'modpack');
+        $from = Sources::get($want['source']);
+        Limits::check($server, $want['source'], 'modpack');
         if (! in_array('modpack', $from->types($setup), true)) {
             throw new Trouble('kind');
         }
@@ -148,54 +152,149 @@ final class ManageController
             throw new Trouble('blocked', ['name' => $about['title']], 403);
         }
         $version = ($want['version'] ?? null) === null
-            ? (Shelf::best($from->versions($about['id'], $setup, 'modpack', true)) ?? Shelf::best($from->versions($about['id'], $setup, 'modpack', false)) ?? throw new Trouble('gone', ['name' => 'Modrinth']))
+            ? (Shelf::best($from->versions($about['id'], $setup, 'modpack', false)) ?? throw new Trouble('gone', ['name' => Sources::ALL[$want['source']][0]]))
             : $from->version($about['id'], $want['version'], $setup, 'modpack');
-        if (($version['file'] ?? null) === null || $version['file']['size'] > Shelf::limit() * 5 || ! str_ends_with($version['file']['name'], '.mrpack')) {
+        if ($version['away'] !== null) {
+            throw new Trouble('pack_away', ['name' => $about['title']]);
+        }
+        if (($version['file'] ?? null) === null || ! str_ends_with($version['file']['name'], $want['source'] === 'modrinth' ? '.mrpack' : '.zip')) {
             throw new Trouble('pack');
         }
+        if ($version['file']['size'] > Shelf::limit() * 5) {
+            throw new Trouble('large', ['name' => $version['file']['name']]);
+        }
+        $side = $from instanceof CurseForge ? $from->side($about['id'], $version['id']) : null;
+        // One that is too large, or without a checksum, is left; the pack for players says the same things.
+        $side = $side === null || $side['sums'] === [] || $side['size'] > Shelf::limit() * 5 ? null : ['url' => $side['url'], 'sums' => $side['sums']];
         // One pack is looked at at a time; one that was read and never agreed to makes room.
         Change::query()->where('server_id', $server->id)->where('status', 'review')->get()->each(fn (Change $old) => $this->drop($old));
         $change = Change::begin($server, $request->user(), 'pack', [
-            'title' => $about['title'], 'names' => [$about['title'].' '.$version['number']], 'icon' => Page::picture($about['icon']), 'project' => $about['id'], 'number' => $version['number'],
+            'title' => $about['title'], 'names' => [$about['title'].' '.$version['number']], 'icon' => Page::picture($about['icon']), 'picture' => $about['icon'], 'source' => $want['source'], 'project' => $about['id'], 'version' => $version['id'], 'number' => $version['number'],
             'pack' => ['url' => $version['file']['url'], 'sums' => $version['file']['sums']],
-        ], [], 'reading');
+        ] + ($side === null ? [] : ['side' => $side]), [], 'reading');
 
         return $this->said($change, $server, $request);
     }
 
-    public function startPack(Request $request, Server $server, string $change, InitiatesBackups $backups): JsonResponse
+    /** What a pack that was read asks of the server itself. Asked while the summary is open, so it is never an old answer. */
+    public function planPack(Request $request, Server $server, string $change): JsonResponse
     {
         Guard::let($request, $server, 'packs');
-        $want = $request->validate(['aside' => ['required', 'boolean'], 'backup' => ['required', 'boolean'], 'unfit' => ['boolean']]);
-        $change = BrowseController::find($server, $change);
-        if ($change->status !== 'review') {
-            throw new Trouble('changed', status: 409);
-        }
-        if (! ($change->about['review']['fits'] ?? false) && ! ($want['unfit'] ?? false)) {
-            throw new Trouble('unfit', status: 409);
-        }
+        $want = $request->validate(['world' => ['nullable', 'in:along,fresh']]);
+
+        return new JsonResponse($this->move($request, $server, new Node($server))->plan($this->reviewed($server, $change)->about['review'], $want['world'] ?? null));
+    }
+
+    public function startPack(Request $request, Server $server, string $change): JsonResponse
+    {
+        Guard::let($request, $server, 'packs');
+        $want = $request->validate(['aside' => ['required', 'boolean'], 'backup' => ['required', 'boolean'], 'start' => ['boolean'], 'theirs' => ['boolean'], 'world' => ['nullable', 'in:along,fresh'], 'unfit' => ['boolean'], 'tight' => ['boolean']]);
+        $change = $this->reviewed($server, $change);
+        $review = $change->about['review'];
         // Asked again here: a pack may have been read before the plan changed.
-        Limits::check($server, 'modrinth', 'modpack');
-        Limits::size($server, (int) ($change->about['review']['largest'] ?? 0), (string) $change->about['title']);
+        Limits::check($server, $change->about['source'] ?? 'modrinth', 'modpack');
+        Limits::size($server, (int) ($review['largest'] ?? 0), (string) $change->about['title']);
         $node = new Node($server);
-        if ($node->state()['running']) {
-            throw new Trouble('on', status: 409);
+        $move = $this->move($request, $server, $node);
+        $plan = $move->plan($review, $want['world'] ?? null);
+        $unfit = $plan['how'] !== null;
+        if ($unfit && ! ($want['unfit'] ?? false)) {
+            throw new Trouble($plan['how'], ['software' => $plan['to']['name']], 409);
         }
+        if ($plan['stops'] !== []) {
+            throw new Trouble('stopped', ['reason' => $plan['stops'][0]['text']], 409);
+        }
+        abort_if($plan['rights'] !== [], 403);
+        if ($plan['memory']['tight'] && ! ($want['tight'] ?? false)) {
+            throw new Trouble('tight', ['has' => $plan['memory']['has'], 'wants' => $plan['memory']['wants']], 409);
+        }
+        // An old world and an older game: the person has to have seen that a new one begins.
+        if ($plan['older'] && ($want['world'] ?? null) !== 'fresh') {
+            throw new Trouble('older', status: 409);
+        }
+        abort_if($want['backup'] && ! $request->user()->can('backup.create', $server), 403);
+        if ($want['backup'] && $plan['no_backup'] !== null) {
+            throw new Trouble('backups', status: 409);
+        }
+        // Files somebody has to fetch by hand are missing: a start could only fail.
+        $start = ($want['start'] ?? false) && ($review['byhand'] ?? []) === [] && ! $unfit;
+        abort_if($start && ! $request->user()->can('control.start', $server), 403);
         Change::free($server);
-        $made = null;
-        if ($want['backup']) {
-            abort_unless($request->user()->can('backup.create', $server), 403);
-            try {
-                $made = $backups->initiate($server, mb_substr("Before {$change->about['title']}", 0, 100))->uuid;
-            } catch (TooManyBackupsException|TooManyRequestsHttpException) {
-                throw new Trouble('backups');
-            }
-        }
-        $change->update(['about' => ['agreed' => ['aside' => (bool) $want['aside'], 'backup' => $made]] + $change->about]);
+        $wants = $unfit || ! $plan['change'] ? null : $move->wants($review['loader'], $review['game'], $review['loader_version']);
+        $change->update(['about' => ['was_running' => $plan['running'], 'agreed' => [
+            'aside' => (bool) $want['aside'], 'backup' => (bool) $want['backup'], 'start' => $start, 'theirs' => (bool) ($want['theirs'] ?? false), 'running' => $plan['running'],
+            'want' => $wants === null ? null : $wants + ['world' => $plan['wish'] ?? 'along'], 'folders' => $wants === null ? [] : $plan['folders'],
+        ]] + $change->about]);
         $this->again($change, $server, 'waiting', ['review']);
         Activity::event('market:pack')->subject($server)->property(['names' => $change->about['names'][0]])->log();
 
         return $this->said($change, $server, $request);
+    }
+
+    /** What taking the pack off would mean. */
+    public function planOut(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'packs');
+
+        return new JsonResponse(array_diff_key((new Out($server, $request->user(), new Node($server)))->plan(), ['steps' => 1]) + ['no_backup' => Move::noBackup($server)]);
+    }
+
+    public function out(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'packs');
+        $want = $request->validate(['software' => ['required', 'boolean'], 'backup' => ['required', 'boolean'], 'start' => ['boolean']]);
+        $user = $request->user();
+        abort_if($want['backup'] && ! $user->can('backup.create', $server), 403);
+        if ($want['backup'] && Move::noBackup($server) !== null) {
+            throw new Trouble('backups', status: 409);
+        }
+        abort_if(($want['start'] ?? false) && ! $user->can('control.start', $server), 403);
+        $plan = (new Out($server, $user, new Node($server)))->plan($want['software'], $want['backup'], $want['start'] ?? false);
+        if ($want['software'] && $plan['software'] !== null && $plan['software']['stops'] !== []) {
+            throw new Trouble('stopped', ['reason' => $plan['software']['stops'][0]['text']], 409);
+        }
+        abort_if($plan['rights'] !== [], 403);
+        $change = Change::begin($server, $user, 'unpack', ['title' => $plan['title'], 'names' => [$plan['title'].' '.$plan['number']], 'pack_id' => $plan['id'], 'was_running' => $plan['running']], $plan['steps']);
+        Activity::event('market:unpack')->subject($server)->property(['names' => $plan['title'].' '.$plan['number']])->log();
+
+        return $this->said($change, $server, $request);
+    }
+
+    /** What was put aside whole, and how much of the disk it takes. */
+    public function kept(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'view');
+
+        return new JsonResponse(['kept' => $this->aside($server)->all(), 'may' => Guard::can($request, $server, 'packs')]);
+    }
+
+    public function deleteKept(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'packs');
+        $name = $request->validate(['name' => ['required', 'string', 'max:200']])['name'];
+        $this->aside($server)->delete($name);
+        Activity::event('market:kept')->subject($server)->property(['names' => $name])->log();
+
+        return new JsonResponse(null, 204);
+    }
+
+    private function aside(Server $server): Kept
+    {
+        $node = new Node($server);
+
+        return new Kept($server, $node, Setup::of($server, $node)->world);
+    }
+
+    private function reviewed(Server $server, string $change): Change
+    {
+        $change = BrowseController::find($server, $change);
+
+        return $change->status === 'review' && ! $change->outdated() ? $change : throw new Trouble('changed', status: 409);
+    }
+
+    private function move(Request $request, Server $server, Node $node): Move
+    {
+        return new Move($server, $request->user(), Setup::of($server, $node), $node);
     }
 
     public function dropPack(Request $request, Server $server, string $change): JsonResponse
@@ -216,8 +315,16 @@ final class ManageController
         if (! $change->undoable()) {
             throw new Trouble('later', ['name' => (string) ($change->follower()?->about['title'] ?? '')], 409);
         }
-        if ($change->kind === 'pack' && (new Node($server))->state()['running']) {
-            throw new Trouble('on', status: 409);
+        if (in_array($change->kind, ['pack', 'unpack'], true)) {
+            abort_if((new Node($server))->state()['running'] && ! $request->user()->can('control.stop', $server), 403);
+            // Said now, not after the files are back and the software is not.
+            $software = $change->steps()->where('act', 'software')->first()?->data['id'] ?? null;
+            if ($software !== null && Versioned::there() === 'yes') {
+                $may = Versions::undoable($server, $software) ? Versions::planBack($server, $request->user(), $software, Move::BY)['rights'] === [] : $request->user()->can('ext.versions.change', $server);
+                throw_unless($may, new Trouble('software_rights', status: 403));
+            }
+            // The way back is taken with the rights of whoever asks for it.
+            $change->update(['about' => ['back_by' => $request->user()->id] + $change->about]);
         }
         $this->again($change, $server, 'undoing', ['done', 'failed']);
         Activity::event('market:undo')->subject($server)->property(['names' => implode(', ', array_slice($change->about['names'] ?? [], 0, 10))])->log();
@@ -256,6 +363,7 @@ final class ManageController
     private function drop(Change $change): void
     {
         @unlink($change->pack());
+        @unlink($change->side());
         $change->delete();
     }
 
@@ -265,9 +373,14 @@ final class ManageController
         $want = $request->validate([
             'items' => ['required', 'array', 'list', 'min:1', 'max:30'], 'items.*.source' => ['required', 'string', Rule::in(array_keys(Sources::ALL))], 'items.*.project' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9][\w.-]*$/D'],
             'items.*.version' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9][\w.+ -]*$/D'], 'items.*.type' => ['required', 'string', 'in:plugin,mod,datapack,resourcepack'],
+            'world' => ['nullable', 'string', 'max:200'],
         ]);
         $node = new Node($server);
         $setup = Setup::of($server, $node);
+        if (($want['world'] ?? null) !== null && $want['world'] !== $setup->world) {
+            throw_unless(Names::isPath($want['world']) && ! str_contains($want['world'], '/') && $node->stat("{$want['world']}/level.dat") !== null, new Trouble('missing', ['name' => mb_substr($want['world'], 0, 60)], 404));
+            $setup = $setup->in($want['world']);
+        }
 
         return (new Planner($server, $setup, $node, new Shelf($server, $setup, $node)))->plan($want['items']);
     }
@@ -299,7 +412,7 @@ final class ManageController
     /** @return array{title: string, url: string}|null */
     private function resourcepack(Server $server, Node $node): ?array
     {
-        if (! in_array('resourcepack', Setup::of($server, $node)->types(), true)) {
+        if (! Setup::of($server, $node)->can('resourcepack')) {
             return null;
         }
         $url = Properties::read($node->text('server.properties') ?? '')['resource-pack'] ?? '';
@@ -324,7 +437,13 @@ final class ManageController
             return false;
         }
 
-        return $state['running'] && $last->updated_at->getTimestamp() > time() - $state['uptime'];
+        return self::waits($last, $state);
+    }
+
+    /** A change that starts the server itself has put everything there before. @param array{running: bool, uptime: int} $state */
+    public static function waits(Change $last, array $state): bool
+    {
+        return $state['running'] && ($last->about['started'] ?? $last->updated_at->getTimestamp()) > time() - $state['uptime'];
     }
 
     private function said(Change $change, Server $server, Request $request): JsonResponse

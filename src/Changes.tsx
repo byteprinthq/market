@@ -1,6 +1,8 @@
 import { Button } from '@pterodactyl/sdk';
 import { deed, isBusy, useAsk, useStartChange, type Change } from './api';
 import { counted, Dot, Nothing, Problem, useFormat, useTrouble, Waiting } from './parts';
+import { Kept } from './Kept';
+import { Undo } from './Undo';
 import { useWords } from './words';
 
 export default function Changes() {
@@ -9,14 +11,20 @@ export default function Changes() {
 
     if (found.isPending) return <Waiting rows={5} />;
     if (found.error) return <Problem error={found.error} again={() => void found.refetch()} />;
-    if (found.data.changes.length === 0) return <Nothing title={t('no_changes')} text={t('no_changes_yet')} />;
 
     return (
-        <ul className='market-changes'>
-            {found.data.changes.map((change) => (
-                <Row key={change.id} change={change} />
-            ))}
-        </ul>
+        <div className='market-history'>
+            {found.data.changes.length === 0 ? (
+                <Nothing title={t('no_changes')} text={t('no_changes_yet')} />
+            ) : (
+                <ul className='market-changes'>
+                    {found.data.changes.map((change) => (
+                        <Row key={change.id} change={change} />
+                    ))}
+                </ul>
+            )}
+            {!found.data.changes.some(isBusy) && <Kept />}
+        </div>
     );
 }
 
@@ -69,9 +77,7 @@ function Row({ change }: { change: Change }) {
                         </Button>
                     )}
                     {change.undo && (change.status !== 'failed' || change.total > 0) && (
-                        <Button size='small' isSecondary disabled={act.isPending} onClick={() => act.mutate('undo')}>
-                            {t('undo')}
-                        </Button>
+                        <Undo change={change} isPending={act.isPending} onUndo={() => act.mutate('undo')} />
                     )}
                 </div>
             )}

@@ -1,9 +1,11 @@
-import { Button, Checkbox, Dialog, ProgressBar, useSendServerPower, useServerPermission } from '@pterodactyl/sdk';
+import { Button, Dialog, ProgressBar, useSendServerPower, useServerPermission } from '@pterodactyl/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { deed, isBusy, useApi, useAsk, useRefresh, useStartChange, useInstalled, type Change, type Start } from './api';
-import { counted, Dot, Problem, useFormat, useTrouble } from './parts';
-import { VersionsLink } from './Page';
+import { ByHand, PackReview } from './Pack';
+import { counted, Dot, useTrouble } from './parts';
+import { Undo } from './Undo';
+import { mark } from './mark';
 import { useWords } from './words';
 
 /** What Market is doing right now, on every tab, also after the page was closed and opened again. */
@@ -86,7 +88,7 @@ function Restart() {
                     setTimeout(() => setSent(false), 20000);
                 }}
             >
-                <span className='market-ask'>{t('restart_text')}</span>
+                <span ref={mark} className='market-ask'>{t('restart_text')}</span>
                 {power.error !== null && (
                     <span className='market-error' role='alert'>
                         {trouble(power.error)}
@@ -116,9 +118,13 @@ function Bar({ change, start, restart, onClose }: { change: Change; start: Start
                 <p className='market-now-title'>
                     <Dot tone={busy || change.status === 'review' ? 'busy' : change.status === 'failed' ? 'bad' : 'good'} /> {words}
                 </p>
-                {busy && <ProgressBar value={change.status === 'reading' || change.total < 2 ? null : (change.done / change.total) * 100} label={words} />}
+                {busy && <ProgressBar tone='accent' value={change.status === 'reading' || change.total < 2 ? null : (change.done / change.total) * 100} label={words} />}
                 {busy && change.total > 1 && change.status !== 'reading' && <p className='market-quiet'>{t('steps_done', { done: Math.min(change.done + 1, change.total), total: change.total })}</p>}
+                {busy && change.step && ['stop', 'backup', 'software', 'start'].includes(change.step) && <p>{t(`now.${change.step === 'start' && change.status === 'undoing' ? 'stop' : change.step}`)}</p>}
                 {busy && <p className='market-quiet'>{t('may_leave')}</p>}
+                {change.status === 'done' && change.about.note && <p>{t(`pack.note_${change.about.note}`)}</p>}
+                {change.status === 'done' && change.kind === 'pack' && <ByHand files={change.about.review?.byhand} />}
+                {change.status === 'failed' && ['pack', 'unpack'].includes(change.kind) && <p className='market-quiet'>{t('pack.all_back')}</p>}
                 {change.trouble && <p className='market-error'>{t(`trouble.${change.trouble.why}`, counted(change.trouble.values))}</p>}
                 {act.error && <p className='market-error'>{trouble(act.error)}</p>}
                 {['done', 'undone'].includes(change.status) && restart && <p className='market-quiet'>{t('restart_needed')}</p>}
@@ -137,9 +143,7 @@ function Bar({ change, start, restart, onClose }: { change: Change; start: Start
                     )}
                     {['done', 'undone'].includes(change.status) && restart && <Restart />}
                     {change.undo && change.may && (change.status !== 'failed' || change.total > 0) && (
-                        <Button size='small' isSecondary disabled={act.isPending} onClick={() => act.mutate('undo')}>
-                            {t('undo')}
-                        </Button>
+                        <Undo change={change} isPending={act.isPending} onUndo={() => act.mutate('undo')} />
                     )}
                     {change.status !== 'review' && (
                         <Button size='small' isSecondary onClick={onClose}>
@@ -149,108 +153,6 @@ function Bar({ change, start, restart, onClose }: { change: Change; start: Start
                 </div>
             )}
             {change.status === 'review' && change.may && looking && <PackReview change={change} start={start} onClose={() => setLooking(false)} onDrop={onClose} />}
-        </div>
-    );
-}
-
-function PackReview({ change, start, onClose, onDrop }: { change: Change; start: Start; onClose: () => void; onDrop: () => void }) {
-    const { t } = useWords();
-    const api = useApi();
-    const format = useFormat();
-    const review = change.about.review!;
-    const [aside, setAside] = useState(true);
-    const [backup, setBackup] = useState(start.can.backup);
-    const [unfit, setUnfit] = useState(false);
-    const [dropping, setDropping] = useState(false);
-    const go = useStartChange<{ aside: boolean; backup: boolean; unfit: boolean }>('post', () => `/packs/${change.id}`, onClose);
-    const loader = review.loader ? (start.software[review.loader] ?? review.loader) : 'Vanilla';
-
-    return (
-        <Dialog open onClose={onClose} title={t('pack.title', { name: change.about.names[0] })} description={t('pack.text')}>
-            <div className='market-plan'>
-                {!review.fits && (
-                    <div className='market-unfit'>
-                        <p>
-                            <Dot tone='bad' /> {t('pack.needs', { needs: [loader, review.loader_version].filter(Boolean).join(' '), game: review.game ?? '?', have: [start.setup.label, start.setup.game].filter(Boolean).join(' ') })}
-                        </p>
-                        <p className='market-quiet'>{t('pack.software')}</p>
-                        <VersionsLink />
-                    </div>
-                )}
-                <dl className='market-sums'>
-                    <Sum name={t('pack.files')} value={String(review.files)} />
-                    <Sum name={t('pack.extras')} value={String(review.extras)} />
-                    <Sum name={t('pack.size')} value={format.size(review.size)} />
-                    <Sum name={t('pack.replaced')} value={String(review.replaced)} />
-                </dl>
-                <ul className='market-remarks'>
-                    {review.skipped > 0 && <li>{t('pack.skipped', { count: review.skipped })}</li>}
-                    {review.before && review.outdated > 0 && <li>{t('pack.outdated', { name: review.before, count: review.outdated })}</li>}
-                    {review.left.length > 0 && <li>{t('pack.left', { names: review.left.slice(0, 5).join(', ') })}</li>}
-                </ul>
-                {review.replaces.length > 0 && (
-                    <details className='market-list'>
-                        <summary>{t('pack.replaces')}</summary>
-                        <ul>
-                            {review.replaces.map((path) => (
-                                <li key={path}>
-                                    <bdi>{path}</bdi>
-                                </li>
-                            ))}
-                        </ul>
-                    </details>
-                )}
-                <fieldset className='market-offers'>
-                    <legend className='market-hidden'>{t('pack.choices')}</legend>
-                    {review.others > 0 && (
-                        <label>
-                            <Checkbox checked={aside} onChange={setAside} />
-                            <span>{t('pack.aside', { count: review.others })}</span>
-                        </label>
-                    )}
-                    {start.can.backup && (
-                        <label>
-                            <Checkbox checked={backup} onChange={setBackup} />
-                            <span>{t('pack.backup')}</span>
-                        </label>
-                    )}
-                    {!review.fits && (
-                        <label>
-                            <Checkbox checked={unfit} onChange={setUnfit} />
-                            <span>{t('pack.unfit')}</span>
-                        </label>
-                    )}
-                </fieldset>
-                {go.error && <Problem error={go.error} />}
-            </div>
-            <Dialog.Footer>
-                <Button
-                    isSecondary
-                    disabled={dropping || go.isPending}
-                    onClick={async () => {
-                        setDropping(true);
-                        try {
-                            await api.send('delete', `/packs/${change.id}`);
-                        } finally {
-                            onDrop();
-                        }
-                    }}
-                >
-                    {t('pack.drop')}
-                </Button>
-                <Button isLoading={go.isPending} disabled={go.isPending || dropping || (!review.fits && !unfit)} onClick={() => go.mutate({ aside, backup, unfit })}>
-                    {t('install')}
-                </Button>
-            </Dialog.Footer>
-        </Dialog>
-    );
-}
-
-function Sum({ name, value }: { name: string; value: string }) {
-    return (
-        <div>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
         </div>
     );
 }

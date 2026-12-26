@@ -1,6 +1,6 @@
 import { http, useCurrentServerRequired, usePanelLocation, usePanelNavigate } from '@pterodactyl/sdk';
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect } from 'react';
 
 export type Kind = 'plugin' | 'mod' | 'modpack' | 'datapack' | 'resourcepack';
 export type Fits = 'yes' | 'version' | 'software' | 'unknown';
@@ -14,8 +14,12 @@ export interface Setup {
     kind: string;
     chosen: boolean;
     why: string[];
+    /** Everything there is for the game. */
     types: Kind[];
+    /** What this software can load as it is. */
+    loads: Kind[];
     folder: string | null;
+    world: string;
 }
 export interface Start {
     setup: Setup;
@@ -27,6 +31,8 @@ export interface Start {
     up_to: number;
     /** Kinds and sources that fit this server but its plan leaves out. */
     barred: { kinds: Kind[]; sources: string[] };
+    /** Sources that know the game but have no list for this server. */
+    left: { name: string; why: 'software' | 'key' }[];
     /** Changes when the server has become something else. */
     seen: string;
     /** The list for what stands in the address, as far as the panel knew it without asking anybody. */
@@ -121,6 +127,8 @@ export interface HereFile {
     modified: string;
     folder: boolean;
     off: boolean;
+    /** The folder with its settings, when there is one. */
+    settings: string | null;
     read: boolean;
     about: { name: string; version: string; text: string } | null;
     origin: { source: string; project: string; number: string; title: string; icon: string | null; link: string | null } | null;
@@ -136,29 +144,87 @@ export interface Installed {
     tidy: boolean;
     resourcepack: { title: string; url: string } | null;
     restart: boolean;
+    pack: OnServer | null;
 }
 export interface Review {
     game: string | null;
     loader: string | null;
     loader_version: string;
     number: string;
-    fits: boolean;
     files: number;
+    mods: number;
     extras: number;
     size: number;
     skipped: number;
+    skipped_names: string[];
+    contents: { title: string; link: string | null }[];
+    byhand: { name: string; link: string }[];
     replaced: number;
     replaces: string[];
     left: string[];
+    /** The version of this pack that is there now, when this is an update. */
+    from: string | null;
+    /** Changed by the person and by the pack. */
+    mine: string[];
+    /** Taken off by the person; stays off. */
+    missed: string[];
+    same: number;
     others: number;
+    other_names: string[];
     before: string | null;
     outdated: number;
 }
+/** What a pack asks of the server itself (php/Move.php). */
+export interface Move {
+    no_backup: NoBackup;
+    change: boolean;
+    from: string;
+    to: { name: string; version: string; build: string | null } | null;
+    java: { needs?: string | number | null } | null;
+    egg: string | null;
+    how: 'versions_none' | 'versions_old' | 'egg_none' | 'egg_closed' | null;
+    world: 'along' | 'fresh' | 'as_is' | null;
+    older: boolean;
+    held: string | null;
+    apart: string[];
+    folders: string[];
+    running: boolean;
+    eula: boolean;
+    memory: { has: number; wants: number; tight: boolean };
+    space: { need: number; free: number | null };
+    stops: { code: string; text: string }[];
+    rights: string[];
+}
+/** What taking the pack off would mean (php/Out.php). */
+/** Why no backup can be made now. */
+export type NoBackup = 'off' | 'full' | 'soon' | null;
+export interface Out {
+    title: string;
+    number: string;
+    files: number;
+    mine: string[];
+    running: boolean;
+    no_backup: NoBackup;
+    software: { name: string; how: string | null; stops: { code: string; text: string }[]; rights: { text: string }[]; world: string | null } | null;
+    rights: string[];
+}
+export interface OnServer {
+    title: string;
+    number: string;
+    source: string;
+    project: string;
+    icon: string | null;
+    files: number;
+    since: string | null;
+    before: string | null;
+}
 export interface Change {
     id: string;
-    kind: 'install' | 'update' | 'remove' | 'switch' | 'pack';
+    kind: 'install' | 'update' | 'remove' | 'switch' | 'pack' | 'unpack';
     status: 'reading' | 'review' | 'waiting' | 'running' | 'done' | 'failed' | 'undoing' | 'undone';
-    about: { title: string; names: string[]; icon?: string | null; on?: boolean; older?: boolean; review?: Review };
+    about: { title: string; names: string[]; icon?: string | null; on?: boolean; older?: boolean; review?: Review; source?: string; project?: string; version?: string; note?: 'eula' | 'slow' };
+    /** What a pack is at right now. */
+    step: string | null;
     trouble: { why: string; values: Record<string, string | number> } | null;
     done: number;
     total: number;
@@ -183,18 +249,6 @@ const KEPT = 1_800_000;
 
 const firstOf = ({ tab, project, all, ...place }: Place) => ({ ...place, tab, project, all: all ? 1 : undefined });
 
-type Away = { status?: number; data?: { trouble?: string } };
-/** Said by the web server, because the panel did not answer. A source that does not answer is something else: then we say so ourselves. */
-export const away = ({ status, data }: Away): boolean => [502, 503, 504].includes(status ?? 0) && !data?.trouble;
-/** The panel was away for a moment (it is restarted, or the line was cut): asked again twice, instead of a page that has given up. What it refuses is not asked again. */
-export const patient = {
-    retry: (times: number, error: Error) => {
-        const { code, response } = error as { code?: string; response?: Away & { status?: number } };
-        return times < 2 && (response ? away(response) : code === 'ERR_NETWORK');
-    },
-    retryDelay: (times: number) => 1000 * (times + 1),
-};
-
 /** A page opened by its address: asked while the panel itself still starts. Used once. */
 let early: { server: string; answer: Promise<Start> } | null = null;
 export function askEarly(server: string, place: Place) {
@@ -218,7 +272,7 @@ export const startOptions = (client: QueryClient, uuid: string, place: Place) =>
         },
         staleTime: 30_000,
         gcTime: KEPT,
-        ...patient,
+        retry: false,
     });
 
 export function useStart() {
@@ -243,7 +297,7 @@ export function useInstalled() {
         },
         staleTime: 20_000,
         gcTime: KEPT,
-        ...patient,
+        retry: false,
     });
 }
 
@@ -281,38 +335,17 @@ export function useAsk<T>(path: string, params?: Record<string, unknown>, option
         gcTime: KEPT,
         placeholderData: options.keep ? keepPreviousData : undefined,
         refetchInterval: options.every ? (query) => options.every!(query.state.data) : false,
-        ...patient,
+        retry: false,
     });
 }
 
-type Which = { source: string; type: Kind; id?: string };
-/** What a list has already said about a project: its page begins with that. */
-export function useKnown({ source, id }: Which): Hit | undefined {
-    const { uuid } = useApi();
-    const client = useQueryClient();
-
-    return client.getQueriesData<{ hits: Hit[] }>({ queryKey: ['market', uuid, '/search'] }).flatMap(([, found]) => found?.hits ?? []).find((hit) => hit.source === source && hit.id === id);
-}
-
-/** Somebody is about to open a project: what its page needs is on its way before it is asked for. */
-export function useSoon(which: Which) {
-    const api = useApi();
-    const client = useQueryClient();
-    const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
-    useEffect(() => () => clearTimeout(rest.current), []);
-    const fetch = () => {
-        for (const [path, params, staleTime] of [['/project', which, 600_000], ['/versions', { ...which, fitting: 1 }, 300_000]] as const)
-            void client.prefetchQuery({ queryKey: ['market', api.uuid, path, params], queryFn: () => api.get(path, params), staleTime, gcTime: KEPT, ...patient });
-    };
-
-    return {
-        // Only passing by is no wish.
-        onPointerEnter: (event: { pointerType: string }) => {
-            if (event.pointerType === 'mouse') rest.current = setTimeout(fetch, 120);
-        },
-        onPointerLeave: () => clearTimeout(rest.current),
-        onPointerDown: fetch,
-    };
+/** A folder that was put aside whole. needed: a way back that is still open leads through it. */
+export interface KeptFolder {
+    name: string;
+    why: 'before' | 'after' | 'pack';
+    size: number | null;
+    at: string;
+    needed: boolean;
 }
 
 /** After something has changed on the server: what the pages show about it is read again. */
@@ -321,7 +354,7 @@ export function useRefresh() {
     const client = useQueryClient();
 
     return useCallback(() => {
-        for (const path of ['/installed', '/updates', '/changes', '/search', '/project', '/versions']) void client.invalidateQueries({ queryKey: ['market', uuid, path] });
+        for (const path of ['/installed', '/updates', '/changes', '/kept', '/search', '/project', '/versions']) void client.invalidateQueries({ queryKey: ['market', uuid, path] });
     }, [client, uuid]);
 }
 
@@ -347,6 +380,8 @@ export interface Place {
     q?: string;
     sort?: string;
     tag?: string;
+    game?: string;
+    loader?: string;
     all?: boolean;
     page?: number;
     project?: string;
@@ -365,6 +400,8 @@ export function usePlace(): [Place, (next: Place, replace?: boolean) => void] {
         q: text('q'),
         sort: text('sort'),
         tag: text('tag'),
+        game: text('game'),
+        loader: text('loader'),
         all: text('all') === 'true' || undefined,
         page: Number(text('page')) || undefined,
         project: text('project'),

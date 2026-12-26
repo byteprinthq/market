@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Market\Sources;
 
 use Market\Ask;
+use Market\Names;
+use Market\Pack;
 use Market\Setup;
+use Market\Shelf;
 use Market\Trouble;
 use Pterodactyl\Facades\Extensions;
 
@@ -14,7 +17,7 @@ final class CurseForge implements Source
 {
     private const string AT = 'https://api.curseforge.com/v1';
 
-    private const array SECTIONS = ['plugin' => 5, 'mod' => 6, 'resourcepack' => 12, 'datapack' => 6945];
+    private const array SECTIONS = ['plugin' => 5, 'mod' => 6, 'modpack' => 4471, 'resourcepack' => 12, 'datapack' => 6945];
 
     private const array LOADERS = ['forge' => 1, 'fabric' => 4, 'quilt' => 5, 'neoforge' => 6];
 
@@ -25,7 +28,7 @@ final class CurseForge implements Source
         $store = $setup->about()['store'] ?? '';
 
         return $setup->about()['game'] !== 'minecraft' ? [] : array_values(array_filter($setup->types(), fn (string $type): bool => match ($type) {
-            'plugin' => $store === 'spigot', 'mod' => $store === 'mods', 'modpack' => false, default => true,
+            'plugin' => $store === 'spigot' || ! $setup->can('plugin'), default => true,
         }));
     }
 
@@ -44,7 +47,8 @@ final class CurseForge implements Source
         $answer = $this->ask('/mods/search', [
             'gameId' => 432, 'classId' => self::SECTIONS[$type] ?? 6, 'searchFilter' => $want['q'], 'pageSize' => 20, 'index' => ($want['page'] - 1) * 20, 'sortOrder' => 'desc',
             'sortField' => ['downloads' => 6, 'updated' => 3, 'newest' => 11][$want['sort']] ?? 2,
-            'gameVersion' => $want['fitting'] ? $setup->game : null, 'modLoaderType' => $want['fitting'] && $type === 'mod' ? $this->loader($setup) : null,
+            'gameVersion' => $type === 'modpack' ? $want['game'] ?? '' : ($want['fitting'] ? $setup->game : null),
+            'modLoaderType' => $type === 'modpack' ? self::LOADERS[$want['loader'] ?? ''] ?? null : ($want['fitting'] && $type === 'mod' ? $this->loader($setup) : null),
         ], 5, Sources::keep($want));
         $total = (int) ($answer['pagination']['totalCount'] ?? 0);
 
@@ -80,9 +84,68 @@ final class CurseForge implements Source
         return $one;
     }
 
+    /** The pack for servers that belongs to a file, when its makers offer one. @return array{url: string, size: int, sums: array<string, string>}|null */
+    public function side(string $id, string $version): ?array
+    {
+        $number = (int) ($this->ask('/mods/'.$this->number($id).'/files/'.$this->number($version), minutes: 60)['data']['serverPackFileId'] ?? 0);
+
+        return $number > 0 ? $this->shape($this->ask("/mods/$id/files/$number", minutes: 60)['data'])['file'] : null;
+    }
+
+    /**
+     * What the numbers in a pack stand for.
+     *
+     * @param  array<int, int>  $want  project by file
+     * @return array{list<array<string, mixed>>, list<string>, list<array{name: string, link: string}>, array<string, array{title: string, link: ?string}>}
+     */
+    public function inPack(array $want): array
+    {
+        $files = $skipped = $byhand = $mods = $about = [];
+        foreach (array_chunk(array_values(array_unique($want)), 500) as $some) {
+            foreach ($this->ask('/mods', minutes: 60, post: ['modIds' => $some])['data'] ?? [] as $one) {
+                $about[(int) $one['id']] = $one;
+                $hit = $this->hit($one, 'mod');
+                if (Sources::blocked($hit)) {
+                    throw new Trouble('blocked', ['name' => $hit['title']]);
+                }
+                $mods[$hit['id']] = ['title' => $hit['title'], 'link' => $hit['link']];
+            }
+        }
+        $seen = [];
+        foreach (array_chunk(array_keys($want), 500) as $some) {
+            foreach ($this->ask('/mods/files', minutes: 60, post: ['fileIds' => $some])['data'] ?? [] as $one) {
+                $seen[(int) $one['id']] = true;
+                $project = (int) $one['modId'];
+                $file = $this->shape($one)['file'];
+                $name = (string) ($one['fileName'] ?? '');
+                $sides = array_intersect(['Client', 'Server'], $one['gameVersions'] ?? []);
+                // Resource packs and shaders do nothing on a server.
+                if ((int) ($about[$project]['classId'] ?? 6) !== 6 || array_values($sides) === ['Client']) {
+                    $skipped[] = $name;
+                } elseif ($file === null) {
+                    $byhand[] = ['name' => $name, 'link' => rtrim((string) ($about[$project]['links']['websiteUrl'] ?? "https://www.curseforge.com/projects/$project"), '/').'/files/'.(int) $one['id']];
+                } elseif (! Names::isPath("mods/$name") || str_contains($name, '/')) {
+                    throw new Trouble('pack_path', ['name' => mb_substr($name, 0, 100)]);
+                } elseif ($file['sums'] === [] || ! in_array(strtolower((string) parse_url($file['url'], PHP_URL_HOST)), Pack::CURSE, true)) {
+                    throw new Trouble('pack_source', ['name' => $name]);
+                } elseif ($file['size'] > Shelf::limit()) {
+                    throw new Trouble('large', ['name' => $name]);
+                } else {
+                    $files[] = ['path' => "mods/$name", 'url' => $file['url'], 'size' => $file['size'], 'sums' => $file['sums'], 'project' => (string) $project];
+                }
+            }
+        }
+        // A file nobody knows any more must not be missing in silence.
+        foreach (array_diff_key($want, $seen) as $file => $project) {
+            $byhand[] = ['name' => $mods[(string) $project]['title'] ?? "$project", 'link' => "https://www.curseforge.com/projects/$project"];
+        }
+
+        return [$files, $skipped, $byhand, $mods];
+    }
+
     private function loader(Setup $setup): ?int
     {
-        return self::LOADERS[$setup->software] ?? null;
+        return $setup->can('mod') ? self::LOADERS[$setup->software === 'mohist' ? 'forge' : $setup->software] ?? null : null;
     }
 
     private function number(string $id): string
@@ -90,9 +153,9 @@ final class CurseForge implements Source
         return ctype_digit($id) ? $id : throw new Trouble('gone', ['name' => 'CurseForge']);
     }
 
-    private function ask(string $path, array $query = [], int $minutes = 10, int $keep = 60): array
+    private function ask(string $path, array $query = [], int $minutes = 10, int $keep = 60, ?array $post = null): array
     {
-        return Ask::json('curseforge', self::AT.$path, $query, $minutes, ['x-api-key' => (string) Extensions::settings('market')->get('curseforge_key', '')], keep: $keep);
+        return Ask::json('curseforge', self::AT.$path, $query, $minutes, ['x-api-key' => (string) Extensions::settings('market')->get('curseforge_key', '')], $post, keep: $keep);
     }
 
     private function hit(array $one, string $type): array

@@ -48,6 +48,10 @@ return [
         'label' => 'Days a change can be taken back',
         'help' => 'The old files wait in the folder .market of the server and count towards its disk space.',
     ],
+    'look' => [
+        'label' => 'Look for newer versions every day',
+        'help' => 'A small number in the menu shows how many there are. Nothing is ever updated by itself.',
+    ],
     'blocked' => [
         'label' => 'Blocked projects',
         'help' => 'A link to the project page, or its name in the address. Nobody can find or install these.',

@@ -25,8 +25,8 @@ $ask = function (Closure $what) use (&$queries): array {
     return [$said, $queries, count(Bus::dispatched(Market\ChangeJob::class))];
 };
 $then = fn (int $minutes): string => now()->subMinutes($minutes)->format('Y-m-d H:i:s');
-DB::statement('create table market_changes (id integer primary key, server_id int, status text, updated_at text)');
-$row = fn (string $status, int $ago) => DB::table('market_changes')->insert(['server_id' => 1, 'status' => $status, 'updated_at' => $then($ago)]);
+DB::statement('create table market_changes (id integer primary key, server_id int, status text, about text, updated_at text)');
+$row = fn (string $status, int $ago, array $about = []) => DB::table('market_changes')->insert(['server_id' => 1, 'status' => $status, 'about' => json_encode($about), 'updated_at' => $then($ago)]);
 $revive = fn () => (new Market\ReviveCommand)->handle();
 
 $row('done', 60);
@@ -36,7 +36,24 @@ $is('and asking is one question', 1, $ask(fn () => Market\Change::waits())[1]);
 $row('running', 10);
 $is('one that got lost, as after a restart: the command is started', true, Market\Change::waits());
 $is('and the change is queued again', 1, $ask($revive)[2]);
+// A summary of Market 1.0 has not what the page shows now: the page once broke on it. The pack is read once more instead.
+DB::table('market_changes')->delete();
+$row('review', 60, ['review' => ['game' => '1.21', 'contents' => []]]);
+$is('a pack that waits for a decision is left alone', false, Market\Change::waits());
+$row('review', 1, ['review' => ['game' => '1.21']]);
+$old = Market\Change::query()->latest('id')->first();
+$is('one that 1.0 has read is read again', [true, true, 1, 'reading'], [$old->outdated(), Market\Change::waits(), $ask($revive)[2], $old->refresh()->status]);
 $is('the scheduler asks it', 1, preg_match("/command\\('market:revive'\\)->everyMinute\\(\\)->when\\(Change::waits/", (string) file_get_contents(dirname(__DIR__).'/php/MarketProvider.php')));
+// "Restart the server" is only said when something came after the start.
+$made = fn (int $ago, array $about = []): Market\Change => (new Market\Change)->forceFill(['about' => $about, 'updated_at' => now()->subSeconds($ago)]);
+$is('restart: changed while it ran, changed before, off, started by the change itself', [true, false, false, false], [
+    Market\ManageController::waits($made(10), ['running' => true, 'uptime' => 100]), Market\ManageController::waits($made(100), ['running' => true, 'uptime' => 10]),
+    Market\ManageController::waits($made(10), ['running' => false, 'uptime' => 0]), Market\ManageController::waits($made(10, ['started' => time() - 60]), ['running' => true, 'uptime' => 55])]);
+DB::statement('create table market_files (id integer primary key, server_id int, origin text)');
+$is('no plugin of a source on any server: the daily look is not started', false, Market\LookCommand::wanted());
+DB::statement('drop table market_files');
+$is('nor without its table', false, Market\LookCommand::wanted());
+$is('a look takes long: it never holds up the other jobs', 1, preg_match("/command\\('market:look'\\).*->when\\(LookCommand::wanted.*->runInBackground\\(\\)/", (string) file_get_contents(dirname(__DIR__).'/php/MarketProvider.php')));
 DB::statement('drop table market_changes');
 $is('without its table: nothing, and no fault', false, Market\Change::waits());
 

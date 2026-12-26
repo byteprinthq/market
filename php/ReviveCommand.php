@@ -14,7 +14,10 @@ final class ReviveCommand extends Command
 
     public function handle(): int
     {
-        Change::stalled()->pluck('id')->each(fn (int $id) => ChangeJob::dispatch($id));
+        foreach (Change::stalled()->get() as $change) {
+            $change->outdated() && $change->update(['status' => 'reading']);
+            ChangeJob::dispatch($change->id);
+        }
 
         return self::SUCCESS;
     }

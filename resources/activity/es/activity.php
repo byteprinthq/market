@@ -9,6 +9,8 @@ return [
         'on' => 'Activó con Market: :names',
         'off' => 'Desactivó con Market: :names',
         'pack' => 'Instaló el modpack :names con Market',
+        'unpack' => 'Se quitó el modpack :names con Market',
+        'kept' => 'Se borró una carpeta guardada con Market: :names',
         'undo' => 'Deshizo un cambio de Market: :names',
         'setup' => 'Indicó a Market que este servidor usa :software :game',
         'failed' => 'Market no pudo terminar :name: :reason',

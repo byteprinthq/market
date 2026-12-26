@@ -35,7 +35,8 @@ final class Planner
     {
         $this->files = $shelf->all();
         foreach ($this->files as $file) {
-            if ($file['origin'] !== null) {
+            // The same data pack in another world is another one.
+            if ($file['origin'] !== null && in_array(Node::parent($file['path']), $shelf->folders(), true)) {
                 $this->here[$file['origin']['source'].':'.$file['origin']['project']] = $file;
             }
         }
@@ -80,6 +81,9 @@ final class Planner
         Limits::check($this->server, $source, $type);
         if (! in_array($type, $from->types($this->setup), true)) {
             throw new Trouble('kind');
+        }
+        if (! $this->setup->can($type)) {
+            throw new Trouble("needs_$type", ['software' => $this->setup->about()['label']]);
         }
         $about = $from->project($project);
         $key = $source.':'.$about['id'];

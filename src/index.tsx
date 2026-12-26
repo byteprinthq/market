@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { definePterodactylExtension, http, type ScreenContext } from '@pterodactyl/sdk';
 import { useQueryClient, useSuspenseQuery, type QueryClient } from '@tanstack/react-query';
 import { ahead } from './ahead';
-import { askEarly, patient, startOptions } from './api';
+import { askEarly, startOptions } from './api';
 import { useOpen, useSaid } from './plans';
 import { wordsOfReader } from './words';
 
@@ -19,7 +19,7 @@ function useIsHere({ server }: ScreenContext): boolean {
     // Where Plans has closed Market, its own question would be refused: it is not asked.
     const open = useOpen('market', server);
 
-    const said = useSaid<{ here: boolean }>('market', uuid);
+    const said = useSaid<{ here: boolean; new?: number }>('market', uuid);
     const asks = open && !said;
     const { data } = useSuspenseQuery({
         queryKey: ['market', uuid, '/here', asks],
@@ -27,7 +27,7 @@ function useIsHere({ server }: ScreenContext): boolean {
         // Nothing to ask: known at once. Otherwise the whole page would wait for this answer and be drawn again.
         initialData: uuid && asks ? undefined : false,
         staleTime: 600_000,
-        ...patient,
+        retry: false,
     });
     const here = open && (said?.here ?? data);
     const client = useQueryClient();
@@ -38,9 +38,14 @@ function useIsHere({ server }: ScreenContext): boolean {
     return here;
 }
 
+/** How many newer versions the daily look found. Said by the panel's own answer about the server, so nothing is asked for it. */
+function useNew({ server }: ScreenContext): number | null {
+    return useSaid<{ new?: number }>('market', server?.attributes.uuid)?.new || null;
+}
+
 export default definePterodactylExtension({
     setup({ screens }) {
-        screens.register('main', page, { visible: useIsHere });
+        screens.register('main', page, { visible: useIsHere, badge: useNew });
         const { pathname, search } = window.location;
         const at = /^\/server\/([\w-]+)\/market\/?$/.exec(pathname)?.[1];
         // An address with something special in it is read by the page itself.

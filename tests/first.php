@@ -50,7 +50,7 @@ $place = ['type' => 'plugin', 'source' => 'modrinth', 'tag' => $mark];
 [$code, $start] = ask($admin, $server, 'GET', '/', $place);
 is('the page stands', 200, $code);
 is('a source nobody asked yet is not waited for', [null, false], [$start['first']['found'], (bool) array_filter($asked, fn (string $url): bool => str_contains($url, '/v2/search'))]);
-is('what it would ask', ['source' => 'modrinth', 'type' => 'plugin', 'q' => '', 'sort' => 'relevance', 'tag' => $mark, 'fitting' => 1, 'page' => 1], $start['first']['ask']);
+is('what it would ask', ['source' => 'modrinth', 'type' => 'plugin', 'q' => '', 'sort' => 'relevance', 'tag' => $mark, 'game' => '', 'loader' => '', 'fitting' => 1, 'page' => 1], $start['first']['ask']);
 [$code, $list] = ask($admin, $server, 'GET', '/search', $start['first']['ask']);
 is('the list by itself', [200, 7], [$code, $list['total']]);
 is('the subjects by themselves', ['economy'], ask($admin, $server, 'GET', '/filters', ['source' => 'modrinth', 'type' => 'plugin'])[1]['tags']);
@@ -64,7 +64,7 @@ foreach ([['sort' => 'x'], ['page' => 0], ['tag' => 'a"]'], ['q' => str_repeat('
     [$code, $said] = ask($admin, $server, 'GET', '/', $wrong);
     is('wrong input leaves the page standing '.json_encode($wrong), [200, null], [$code, $said['first']]);
 }
-is('another kind than there is', 'plugin', ask($admin, $server, 'GET', '/', ['type' => 'mod', 'source' => 'nowhere'])[1]['first']['ask']['type']);
+is('another kind than there is', 'plugin', ask($admin, $server, 'GET', '/', ['type' => 'nothing', 'source' => 'nowhere'])[1]['first']['ask']['type']);
 
 // What is installed is read anew each time and only of this server
 Known::keep($server->id, 'plugins/a.jar', ['size' => 1, 'modified' => 'x', 'sha1' => str_repeat('1', 40), 'origin' => ['source' => 'modrinth', 'project' => 'AAAA', 'number' => '9.9']]);

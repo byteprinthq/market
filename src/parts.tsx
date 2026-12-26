@@ -1,6 +1,6 @@
 import { Button, httpErrorToHuman, NamedIcon } from '@pterodactyl/sdk';
 import { useState, type ReactNode } from 'react';
-import { away, type Rich } from './api';
+import type { Rich } from './api';
 import { usePicture } from './pictures';
 import { useWords } from './words';
 
@@ -23,6 +23,7 @@ export function useFormat() {
         count: (value: number) => new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value),
         whole: (value: number) => new Intl.NumberFormat(locale).format(value),
         size: (bytes: number) => {
+            if (bytes >= 1073741824) return new Intl.NumberFormat(locale, { style: 'unit', unit: 'gigabyte', maximumFractionDigits: 1 }).format(bytes / 1073741824);
             const step = bytes >= 1048576 ? 2 : 1;
             return new Intl.NumberFormat(locale, { style: 'unit', unit: step === 2 ? 'megabyte' : 'kilobyte', maximumFractionDigits: step === 2 ? 1 : 0 }).format(step === 2 ? bytes / 1048576 : Math.max(1, bytes / 1024));
         },
@@ -48,9 +49,9 @@ export function useTrouble() {
     const { t } = useWords();
 
     return (error: unknown): string => {
-        const failed = error as { isAxiosError?: boolean; response?: { status?: number; data?: { trouble?: string; values?: Values } } } | null;
+        const failed = error as { isAxiosError?: boolean; response?: { data?: { trouble?: string; values?: Values } } } | null;
         const data = failed?.response?.data;
-        if (failed?.isAxiosError && (!failed.response || away(failed.response))) return t('trouble.offline');
+        if (failed?.isAxiosError && !failed.response) return t('trouble.offline');
         return data?.trouble ? t(`trouble.${data.trouble}`, counted(data.values)) : httpErrorToHuman(error);
     };
 }
@@ -89,6 +90,13 @@ export function Segments<T extends string>({ label, value, options, onChange, cl
         </div>
     );
 }
+
+/** Numbers next to each other in one line of plain text: each keeps its own order, also between Arabic words. */
+export const beside = (...parts: (string | number | null | undefined | false)[]) =>
+    parts
+        .filter(Boolean)
+        .map((one) => `\u2068${one}\u2069`)
+        .join(', ');
 
 export function Out({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
     return (

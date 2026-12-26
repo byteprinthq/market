@@ -1,9 +1,11 @@
-import { Button, Dialog, Input, NamedIcon, PanelLink, Switch, usePanelLocation } from '@pterodactyl/sdk';
+import { Button, Checkbox, Dialog, Input, NamedIcon, PanelLink, Switch, usePanelLocation } from '@pterodactyl/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useApi, useAsk, useInstalled, usePlace, useStartChange, type HereFile, type Kind, type Start, type Updates, type Wanted } from './api';
 import { Dot, Nothing, Out, Picture, Problem, useFormat, useTrouble, Waiting } from './parts';
+import { PackHere } from './Pack';
 import { PlanDialog } from './Plan';
+import { mark } from './mark';
 import { useWords } from './words';
 
 const nameOf = (file: HereFile) => file.origin?.title || file.about?.name || file.name.replace(/\.disabled$/, '');
@@ -19,6 +21,9 @@ export default function Installed({ start }: { start: Start }) {
     const updates = useAsk<Updates>('/updates', undefined, { stale: 600_000, enabled: here.data !== undefined && unread === 0 && here.data.files.length > 0 });
     const [reading, setReading] = useState<unknown>(null);
     const [wanted, setWanted] = useState<Wanted[] | null>(null);
+    const [into, setInto] = useState<string | undefined>();
+    // Data packs in another world than the one the server plays.
+    const elsewhere = (file: HereFile) => (file.type === 'datapack' && !file.path.startsWith(`${start.setup.world}/`) ? file.path.slice(0, file.path.indexOf('/datapacks/')) : undefined);
     const [filter, setFilter] = useState('');
     const [again, setAgain] = useState(false);
     const asked = useRef(false);
@@ -40,7 +45,7 @@ export default function Installed({ start }: { start: Start }) {
     const files = here.data.files;
     const shown = files.filter((file) => `${nameOf(file)} ${file.name}`.toLowerCase().includes(filter.trim().toLowerCase()));
     const want = (file: HereFile): Wanted => ({ source: file.origin!.source, project: file.origin!.project, version: found[file.path].id, type: file.type });
-    const ready = files.filter((file) => found[file.path] && file.origin && !file.off);
+    const ready = files.filter((file) => found[file.path] && file.origin && !file.off && !elsewhere(file));
     const check = async () => {
         setAgain(true);
         try {
@@ -66,7 +71,10 @@ export default function Installed({ start }: { start: Start }) {
                             </Button>
                         )}
                         {start.can.install && ready.length > 0 && (
-                            <Button size='small' onClick={() => setWanted(ready.slice(0, 30).map(want))}>
+                            <Button size='small' onClick={() => {
+                                    setInto(undefined);
+                                    setWanted(ready.slice(0, 30).map(want));
+                                }}>
                                 {t('update_all')}
                             </Button>
                         )}
@@ -74,7 +82,7 @@ export default function Installed({ start }: { start: Start }) {
                 </div>
             )}
             {reading !== null && <Problem error={reading} again={() => setReading(null)} />}
-            {files.length === 0 && !here.data.resourcepack ? (
+            {files.length === 0 && !here.data.resourcepack && !here.data.pack ? (
                 <Nothing title={t('empty')} text={start.sources.length === 0 && start.barred.kinds.length + start.barred.sources.length > 0 ? t('closed_all') : t('empty_text', { folder: start.setup.folder ?? 'datapacks' })}>
                     <Button disabled={start.sources.length === 0} onClick={() => go({})}>
                         {t('look_around')}
@@ -82,6 +90,7 @@ export default function Installed({ start }: { start: Start }) {
                 </Nothing>
             ) : (
                 <>
+                    {here.data.pack && <PackHere pack={here.data.pack} start={start} />}
                     {(['plugin', 'mod', 'datapack'] as Kind[]).map((type) => {
                         const some = shown.filter((file) => file.type === type).sort((a, b) => Number(!!found[b.path]) - Number(!!found[a.path]) || nameOf(a).localeCompare(nameOf(b)));
                         return some.length === 0 ? null : (
@@ -89,7 +98,10 @@ export default function Installed({ start }: { start: Start }) {
                                 {(new Set(files.map((file) => file.type)).size > 1 || here.data.resourcepack) && <h3>{t(`kinds.${type}`)}</h3>}
                                 <ul>
                                     {some.map((file) => (
-                                        <Row key={file.path} file={file} update={found[file.path]?.number} may={start.can} onUpdate={() => setWanted([want(file)])} />
+                                        <Row key={file.path} file={file} update={found[file.path]?.number} may={start.can} world={elsewhere(file)} onUpdate={() => {
+                                            setInto(elsewhere(file));
+                                            setWanted([want(file)]);
+                                        }} />
                                     ))}
                                 </ul>
                             </div>
@@ -99,19 +111,20 @@ export default function Installed({ start }: { start: Start }) {
                     {here.data.resourcepack && <Pack pack={here.data.resourcepack} may={start.can.manage} />}
                 </>
             )}
-            {wanted && <PlanDialog wanted={wanted} onClose={() => setWanted(null)} />}
+            {wanted && <PlanDialog wanted={wanted} into={into} onClose={() => setWanted(null)} />}
         </section>
     );
 }
 
-function Row({ file, update, may, onUpdate }: { file: HereFile; update?: string; may: Start['can']; onUpdate: () => void }) {
+function Row({ file, world, update, may, onUpdate }: { file: HereFile; world?: string; update?: string; may: Start['can']; onUpdate: () => void }) {
     const { t } = useWords();
     const format = useFormat();
     const { params } = usePanelLocation();
     const trouble = useTrouble();
+    const [whole, setWhole] = useState(false);
     const [asking, setAsking] = useState(false);
     const turn = useStartChange<{ path: string; on: boolean }>('post', () => '/switch');
-    const remove = useStartChange<{ paths: string[] }>('post', () => '/remove', () => setAsking(false));
+    const remove = useStartChange<{ paths: string[]; settings?: boolean }>('post', () => '/remove', () => setAsking(false));
     const name = nameOf(file);
     const number = file.origin?.number || file.about?.version;
 
@@ -129,6 +142,7 @@ function Row({ file, update, may, onUpdate }: { file: HereFile; update?: string;
                     {file.off && !may.manage && <span className='market-off'>{t('off')}</span>}
                 </h4>
                 <p className='market-facts'>
+                    {world && <bdi>{world}</bdi>}
                     <bdi className='market-file-name'>{file.name}</bdi>
                     {file.size !== null && <span>{format.size(file.size)}</span>}
                     {!file.read ? <span>{t('unread')}</span> : !file.origin && !file.folder && <span>{t('unknown')}</span>}
@@ -164,8 +178,14 @@ function Row({ file, update, may, onUpdate }: { file: HereFile; update?: string;
                     </button>
                 )}
             </div>
-            <Dialog.Confirm open={asking} onClose={() => setAsking(false)} title={t('remove_title', { name })} confirm={t('remove')} pending={remove.isPending} onConfirmed={() => remove.mutate({ paths: [file.path] })}>
-                <span className='market-ask'>{t('remove_text')}</span>
+            <Dialog.Confirm open={asking} onClose={() => setAsking(false)} title={t('remove_title', { name })} confirm={t('remove')} pending={remove.isPending} onConfirmed={() => remove.mutate({ paths: [file.path], settings: whole })}>
+                <span ref={mark} className='market-ask'>{t(whole ? 'remove_whole' : 'remove_text')}</span>
+                {file.settings && (
+                    <label className='market-pack-check'>
+                        <Checkbox checked={whole} onChange={setWhole} />
+                        <span>{t('remove_settings', { folder: file.settings })}</span>
+                    </label>
+                )}
             </Dialog.Confirm>
         </li>
     );

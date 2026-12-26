@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Market;
 
+use Pterodactyl\Contracts\Servers\SendsServerPower;
 use GuzzleHttp\Psr7\Utils;
 use Pterodactyl\Exceptions\Http\Connection\DaemonConnectionException;
 use Pterodactyl\Facades\Daemon;
@@ -99,6 +100,40 @@ final class Node
         }
     }
 
+    /** Many at once. What is not there is left out; nothing may be where they go. @param array<string, string> $names new by old */
+    public function moveAll(array $names): void
+    {
+        $names = array_filter($names, fn (string $to, string|int $from): bool => $this->stat((string) $from) !== null, ARRAY_FILTER_USE_BOTH);
+        if ($names === []) {
+            return;
+        }
+        if (array_any($names, fn (string $to): bool => $this->stat($to) !== null)) {
+            throw new Trouble('there', ['name' => 'files']);
+        }
+        $this->ask(fn () => $this->files->renameFiles('/', array_map(fn (string $to, string|int $from): array => ['from' => (string) $from, 'to' => $to], $names, array_keys($names))));
+        $this->seen = [];
+    }
+
+    /** @param list<string> $paths */
+    public function deleteAll(array $paths): void
+    {
+        $paths = array_values(array_filter($paths, fn (string $path): bool => $this->stat($path) !== null));
+        if ($paths !== []) {
+            $this->ask(fn () => $this->files->deleteFiles('/', $paths));
+            $this->seen = [];
+        }
+    }
+
+    /** Unpacks a zip into the folder of the server. Files that are there are written over. */
+    public function unpack(string $zip, int $seconds): void
+    {
+        try {
+            $this->ask(fn () => $this->line->request('POST', $this->address('decompress'), ['json' => ['root' => '/', 'file' => $zip], 'timeout' => $seconds]));
+        } finally {
+            $this->seen = [];
+        }
+    }
+
     public function delete(string $path): void
     {
         if ($this->stat($path) === null) {
@@ -136,9 +171,22 @@ final class Node
     /** @return array{running: bool, uptime: int} */
     public function state(): array
     {
+        $now = $this->status();
+
+        return ['running' => $now['state'] !== 'offline', 'uptime' => $now['uptime']];
+    }
+
+    /** @return array{state: string, uptime: int, disk: int} seconds and bytes */
+    public function status(): array
+    {
         $details = $this->ask(fn (): array => json_decode((string) json_encode(Daemon::server($this->server)->details()), true));
 
-        return ['running' => ($details['state'] ?? 'offline') !== 'offline', 'uptime' => intdiv((int) ($details['utilization']['uptime'] ?? 0), 1000)];
+        return ['state' => (string) ($details['state'] ?? 'offline'), 'uptime' => intdiv((int) ($details['utilization']['uptime'] ?? 0), 1000), 'disk' => (int) ($details['utilization']['disk_bytes'] ?? 0)];
+    }
+
+    public function power(string $signal): void
+    {
+        $this->ask(fn () => app(SendsServerPower::class)->send($this->server, $signal));
     }
 
     public static function parent(string $path): string

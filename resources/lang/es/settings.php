@@ -48,6 +48,10 @@ return [
         'label' => 'Días en que se puede deshacer un cambio',
         'help' => 'Los archivos antiguos esperan en la carpeta .market del servidor y cuentan para su espacio en disco.',
     ],
+    'look' => [
+        'label' => 'Buscar versiones más nuevas cada día',
+        'help' => 'Un pequeño número en el menú muestra cuántas hay. Nada se actualiza nunca por sí solo.',
+    ],
     'blocked' => [
         'label' => 'Proyectos bloqueados',
         'help' => 'Un enlace a la página del proyecto o su nombre en la dirección. Nadie puede encontrarlos ni instalarlos.',

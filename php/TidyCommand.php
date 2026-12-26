@@ -14,6 +14,16 @@ final class TidyCommand extends Command
 
     protected $description = 'Takes away restore points, pictures and packs that are no longer needed';
 
+    /** Is there anything of ours that can be too old? */
+    public static function wanted(): bool
+    {
+        try {
+            return is_dir(storage_path('app/private/market')) || Change::query()->exists();
+        } catch (\Illuminate\Database\QueryException) {
+            return false;
+        }
+    }
+
     public function handle(): int
     {
         $days = max(1, (int) Extensions::settings('market')->get('keep_days', 14));
@@ -29,6 +39,7 @@ final class TidyCommand extends Command
         }
         foreach (Change::query()->where('status', 'review')->where('updated_at', '<', now()->subDay())->get() as $change) {
             @unlink($change->pack());
+            @unlink($change->side());
             $change->delete();
         }
         Change::query()->where('kept', false)->whereNotIn('status', Change::BUSY)->where('updated_at', '<', now()->subDays(180))->delete();

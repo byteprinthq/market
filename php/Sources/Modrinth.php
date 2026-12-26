@@ -19,7 +19,7 @@ final class Modrinth implements Source
 
     public function sorts(): array
     {
-        return ['relevance', 'downloads', 'updated', 'newest'];
+        return ['relevance', 'downloads', 'followers', 'updated', 'newest'];
     }
 
     public function filters(Setup $setup, string $type): array
@@ -35,7 +35,14 @@ final class Modrinth implements Source
     {
         $facets = [["project_type:$type"]];
         $loaders = array_diff($setup->loadersFor($type), ['minecraft']);
-        if ($want['fitting']) {
+        if ($type === 'modpack') {
+            // A pack brings its own game and loader, so the list is only narrowed down by what somebody picks.
+            foreach (['categories' => $want['loader'] ?? '', 'versions' => $want['game'] ?? ''] as $facet => $value) {
+                if ($value !== '') {
+                    $facets[] = ["$facet:$value"];
+                }
+            }
+        } elseif ($want['fitting']) {
             if ($loaders !== []) {
                 $facets[] = array_values(array_map(fn (string $loader): string => "categories:$loader", $loaders));
             }
@@ -50,7 +57,7 @@ final class Modrinth implements Source
             $facets[] = ["categories:{$want['tag']}"];
         }
         $answer = Ask::json('modrinth', self::AT.'/search', [
-            'query' => $want['q'], 'limit' => 20, 'offset' => ($want['page'] - 1) * 20, 'index' => $want['sort'],
+            'query' => $want['q'], 'limit' => 20, 'offset' => ($want['page'] - 1) * 20, 'index' => $want['sort'] === 'followers' ? 'follows' : $want['sort'],
             'facets' => json_encode($facets, JSON_UNESCAPED_SLASHES),
         ], 5, keep: Sources::keep($want));
 
@@ -131,7 +138,7 @@ final class Modrinth implements Source
         $found = [];
         foreach (array_chunk(array_values(array_unique($ids)), 100) as $some) {
             foreach (Ask::json('modrinth', self::AT.'/projects', ['ids' => json_encode($some)], 60) as $one) {
-                $found[$one['id']] = $this->hit($one + ['project_id' => $one['id'], 'author' => ''], $one['project_type'] ?? 'mod');
+                $found[$one['id']] = $this->hit($one + ['project_id' => $one['id'], 'author' => ''], $one['project_type'] ?? 'mod') + ['players' => ($one['server_side'] ?? '') === 'unsupported'];
             }
         }
 

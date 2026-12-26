@@ -147,20 +147,17 @@ foreach (array_keys($node->folder('plugins')) as $name) {
 $node->delete('version_history.json');
 $node->write('mods/mine.jar', 'mine');
 $node->write('server.properties', "motd=Keep me\n");
-[$code, $reading] = $do('POST', '/packs', ['source' => 'modrinth', 'project' => 'sTicmJba']);
 Setup::choose($server, 'fabric', '1.21.4');
-is('a plugin server knows modpacks too or says no', true, in_array($code, [202, 422], true));
-if ($code === 202) {
-    settled($admin, $server, $reading);
-}
-[$code, $reading] = $do('POST', '/packs', ['source' => 'modrinth', 'project' => 'sTicmJba']);
+[$code, $reading] = $do('POST', '/packs', ['source' => 'modrinth', 'project' => 'sTicmJba', 'version' => 'boBwBVjw']);
 is('pack asked', 202, $code);
 $review = settled($admin, $server, $reading);
 is('read', 'review', $review['status']);
 echo json_encode($review['about']['review'] ?? $review, 320)."\n";
 is('nothing changed yet', ['mine.jar'], array_keys($node->folder('mods')));
-$fits = $review['about']['review']['fits'];
-[$code, $said] = $do('POST', "/packs/{$review['id']}", ['aside' => true, 'backup' => true, 'unfit' => ! $fits]);
+[$code, $plan] = $do('GET', "/packs/{$review['id']}");
+is('it fits, but the memory is tight', [200, false, true], [$code, $plan['change'], $plan['memory']['tight']]);
+is('nobody is made to run a pack without memory in silence', [409, 'tight'], (fn (array $said): array => [$said[0], $said[1]['trouble']])($do('POST', "/packs/{$review['id']}", ['aside' => true, 'backup' => true])));
+[$code, $said] = $do('POST', "/packs/{$review['id']}", ['aside' => true, 'backup' => true, 'tight' => true]);
 is('agreed', 202, $code);
 
 // Interrupted in the middle: the job is lost, the next one goes on

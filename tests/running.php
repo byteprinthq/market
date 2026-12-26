@@ -52,5 +52,20 @@ foreach (['vanilla' => 'Vanilla', 'paper' => 'Paper', 'fabric' => 'Fabric'] as $
         echo "WRONG a server file of $name beside a folder .fabric: ", json_encode($found), "\n";
     }
 }
+// Right after a change Versions still reads the new file. What it has just put there counts, not the notes of the old software.
+Cache::forget($key);
+Illuminate\Support\Facades\Bus::fake();
+Illuminate\Support\Facades\DB::beginTransaction();
+foreach ([[1, 'quilt'], [60, 'fabric']] as [$minutes, $want]) { // an hour later the folder .fabric speaks again
+    Versions\Change::query()->where('server_id', $server->id)->delete();
+    Versions\Change::query()->create(['server_id' => $server->id, 'user_id' => 1, 'user_name' => 'x', 'kind' => 'change', 'status' => 'done', 'steps' => ['swap'], 'step' => 'swap', 'from' => [], 'to' => ['software' => 'quilt', 'version' => '1.20.1'], 'finished_at' => now()->subMinutes($minutes)]);
+    $found = Setup::look($server, new Node($server));
+    $asked++;
+    if ($found['software'] !== $want) {
+        $wrong++;
+        echo "WRONG $minutes minutes after a change to Quilt: ", json_encode($found), "\n";
+    }
+}
+Illuminate\Support\Facades\DB::rollBack();
 echo $wrong ? "$wrong of $asked WRONG\n" : "$asked right\n";
 exit($wrong ? 1 : 0);

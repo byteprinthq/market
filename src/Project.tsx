@@ -1,7 +1,8 @@
 import { NamedIcon, Switch } from '@pterodactyl/sdk';
 import { useState } from 'react';
-import { useAsk, useKnown, usePlace, type Need, type Project as About, type Rich, type Start, type Version } from './api';
-import { Channel, choice, tagName } from './Browse';
+import { useAsk, usePlace, type Need, type Project as About, type Rich, type Start, type Version } from './api';
+import { Channel, choice, Kinds, tagName } from './Browse';
+import { Inside } from './Pack';
 import { Back } from './Page';
 import { Install } from './Plan';
 import { Dot, Nothing, Out, Picture, Problem, Segments, Shot, Text, useFormat, Waiting } from './parts';
@@ -13,29 +14,24 @@ export default function Project({ start }: { start: Start }) {
     const [place, go] = usePlace();
     const { type, source } = choice(start, place);
     const from = { source, type, id: place.project };
-    const [view, setView] = useState<'about' | 'versions'>('about');
+    const [view, setView] = useState<'about' | 'versions' | 'inside'>('about');
+    const pack = type === 'modpack';
     const about = useAsk<About>('/project', from, { stale: 600_000 });
-    const known = useKnown(from);
-    const fitting = useAsk<{ versions: Version[] }>('/versions', { ...from, fitting: 1 }, { stale: 300_000 });
+    const fitting = useAsk<{ versions: Version[] }>('/versions', { ...from, fitting: pack ? 0 : 1 }, { stale: 300_000 });
     const best = fitting.data?.versions.find((one) => one.channel === 'release') ?? fitting.data?.versions[0];
-    const may = type === 'modpack' ? start.can.packs : start.can.install;
+    const may = pack ? start.can.packs : start.can.install && start.setup.loads.includes(type);
     const over = !!best?.size && tooLarge(start.up_to, best.size);
     const back = <Back onClick={() => go({ ...place, project: undefined })}>{t('back')}</Back>;
 
-    // What the list has said stands at once; the text, the pictures and the links follow.
-    const one = about.data ?? known;
-    const whole = about.data;
-    // Some sources leave it out here.
-    const range = one?.range || known?.range;
-    if (about.isPending && !one) {
+    if (about.isPending) {
         return (
             <section className='market-project'>
                 {back}
-                <p className='market-quiet' role='status'>{t('text_coming')}</p>
+                <Waiting rows={4} tall />
             </section>
         );
     }
-    if (about.error || !one) {
+    if (about.error) {
         return (
             <section className='market-project'>
                 {back}
@@ -43,6 +39,7 @@ export default function Project({ start }: { start: Start }) {
             </section>
         );
     }
+    const one = about.data;
     const name = start.sources.find((from) => from.id === source)?.name ?? source;
 
     return (
@@ -65,30 +62,31 @@ export default function Project({ start }: { start: Start }) {
                     {best?.away && <Out href={best.away}>{t('get_there')}</Out>}
                 </div>
             </header>
-            {fitting.data && fitting.data.versions.length === 0 && (
+            <Kinds start={start} type={type} />
+            {start.setup.loads.includes(type) && !pack && fitting.data && fitting.data.versions.length === 0 && (
                 <p className='market-hit-fit'>
                     <Dot tone='busy' /> {t('nothing_fits', { name: [start.setup.label, start.setup.game].filter(Boolean).join(' ') })}
                 </p>
             )}
             <div className='market-project-body'>
                 <div className='market-project-main'>
-                    <Segments label={one.title} value={view} options={[{ value: 'about', label: t('about_it') }, { value: 'versions', label: t('versions') }]} onChange={setView} />
-                    {view === 'versions' ? (
+                    <Segments label={one.title} value={view} options={[{ value: 'about', label: t('about_it') }, { value: 'versions', label: t('versions') }, ...(pack ? [{ value: 'inside' as const, label: t('pack.inside') }] : [])]} onChange={setView} />
+                    {view === 'inside' ? (
+                        fitting.data ? <Inside source={source} id={one.id} versions={fitting.data.versions} /> : <Waiting rows={6} />
+                    ) : view === 'versions' ? (
                         <Versions from={from} may={may} title={one.title} here={one.here} upTo={start.up_to} />
-                    ) : !whole ? (
-                        <p className='market-quiet' role='status'>{t('text_coming')}</p>
                     ) : (
                         <>
-                            {whole.gallery.length > 0 && (
+                            {one.gallery.length > 0 && (
                                 <ul className='market-gallery' aria-label={t('pictures')}>
-                                    {whole.gallery.map((shot) => (
+                                    {one.gallery.map((shot) => (
                                         <li key={shot.src}>
                                             <Shot src={shot.src} alt={shot.title} />
                                         </li>
                                     ))}
                                 </ul>
                             )}
-                            {whole.body.length > 0 ? <Text of={whole.body} /> : <p className='market-quiet'>{t('no_text')}</p>}
+                            {one.body.length > 0 ? <Text of={one.body} /> : <p className='market-quiet'>{t('no_text')}</p>}
                         </>
                     )}
                 </div>
@@ -101,12 +99,12 @@ export default function Project({ start }: { start: Start }) {
                                 <bdi>{format.day(one.updated)}</bdi>
                             </Fact>
                         )}
-                        {range && (
+                        {one.range && (
                             <Fact name={t('made_for')}>
-                                <bdi>{range}</bdi>
+                                <bdi>{one.range}</bdi>
                             </Fact>
                         )}
-                        {whole && <Fact name={t('licence')}>{whole.licence.name ? whole.licence.link ? <Out href={whole.licence.link}>{whole.licence.name}</Out> : whole.licence.name : t('licence_unknown')}</Fact>}
+                        <Fact name={t('licence')}>{one.licence.name ? one.licence.link ? <Out href={one.licence.link}>{one.licence.name}</Out> : one.licence.name : t('licence_unknown')}</Fact>
                         {one.tags.length > 0 && <Fact name={t('subjects')}>{one.tags.map(tagName).join(', ')}</Fact>}
                     </dl>
                     <ul className='market-links'>
@@ -115,7 +113,7 @@ export default function Project({ start }: { start: Start }) {
                                 <Out href={one.link}>{t('on_source', { name })}</Out>
                             </li>
                         )}
-                        {Object.entries(whole?.links ?? {}).map(([kind, href]) => (
+                        {Object.entries(one.links).map(([kind, href]) => (
                             <li key={kind}>
                                 <Out href={href}>{t(`links.${kind}`)}</Out>
                             </li>
@@ -141,12 +139,21 @@ const tooLarge = (mb: number, size: number) => mb > 0 && size > mb * 1048576;
 
 function Versions({ from, may, title, here, upTo }: { from: { source: string; type: Start['setup']['types'][number]; id?: string }; may: boolean; title: string; here: string | null; upTo: number }) {
     const { t } = useWords();
-    const [all, setAll] = useState(false);
+    const pack = from.type === 'modpack';
+    const [all, setAll] = useState(pack);
+    const [tests, setTests] = useState(false);
     const found = useAsk<{ versions: Version[]; more: boolean }>('/versions', { ...from, fitting: all ? 0 : 1 }, { stale: 300_000, keep: true });
+    const early = found.data?.versions.filter((one) => one.channel !== 'release').length ?? 0;
+    // Where there never was anything else, hiding them would leave nothing.
+    const hidden = early < (found.data?.versions.length ?? 0) ? early : 0;
+    const shown = (found.data?.versions ?? []).filter((one) => tests || hidden === 0 || one.channel === 'release' || one.number === here);
 
     return (
         <div className='market-versions'>
-            {!['umod', 'spiget', 'thunderstore'].includes(from.source) && <Switch checked={!all} onChange={(on) => setAll(!on)} label={t('only_fitting')} />}
+            <div className='market-versions-bar'>
+                {!pack && !['umod', 'spiget', 'thunderstore'].includes(from.source) && <Switch checked={!all} onChange={(on) => setAll(!on)} label={t('only_fitting')} />}
+                {hidden > 0 && <Switch checked={tests} onChange={setTests} label={t('test_versions', { count: hidden })} />}
+            </div>
             {found.isPending ? (
                 <Waiting rows={5} />
             ) : found.error ? (
@@ -155,7 +162,7 @@ function Versions({ from, may, title, here, upTo }: { from: { source: string; ty
                 <Nothing title={t('no_versions')} text={t('no_versions_text')} />
             ) : (
                 <ul data-old={found.isPlaceholderData}>
-                    {found.data.versions.map((version) => (
+                    {shown.map((version) => (
                         <Row key={version.id} version={version} from={from} may={may} title={title} here={here} upTo={upTo} />
                     ))}
                 </ul>
@@ -166,6 +173,7 @@ function Versions({ from, may, title, here, upTo }: { from: { source: string; ty
 }
 
 function Row({ version, from, may, title, here, upTo }: { version: Version; from: { source: string; type: Start['setup']['types'][number]; id?: string }; may: boolean; title: string; here: string | null; upTo: number }) {
+    const pack = from.type === 'modpack';
     const { t } = useWords();
     const format = useFormat();
     const [open, setOpen] = useState(false);
@@ -196,7 +204,7 @@ function Row({ version, from, may, title, here, upTo }: { version: Version; from
                                 <Dot tone='busy' /> {t('over_size', { mb: upTo })}
                             </span>
                         )}
-                        {(version.fits === 'version' || version.fits === 'software') && (
+                        {!pack && (version.fits === 'version' || version.fits === 'software') && (
                             <span className='market-hit-fit'>
                                 <Dot tone='busy' /> {t(`fits.${version.fits}`)}
                             </span>
@@ -210,7 +218,7 @@ function Row({ version, from, may, title, here, upTo }: { version: Version; from
                 ) : version.away ? (
                     <Out href={version.away}>{t('to_page')}</Out>
                 ) : (
-                    may && version.fits !== 'software' && <Install small one={{ source: from.source, project: from.id!, version: version.id, type: from.type }} name={`${title} ${version.number}`} disabled={!!version.size && tooLarge(upTo, version.size)} />
+                    may && (pack || version.fits !== 'software') && <Install small one={{ source: from.source, project: from.id!, version: version.id, type: from.type }} name={`${title} ${version.number}`} disabled={!!version.size && tooLarge(upTo, version.size)} />
                 )}
             </div>
             {open && (

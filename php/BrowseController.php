@@ -18,7 +18,7 @@ use Pterodactyl\Models\Server;
 final class BrowseController
 {
     /** What a list can be asked for, besides source and kind. */
-    private const array WANTED = ['q' => ['nullable', 'string', 'max:100'], 'sort' => ['nullable', 'string', 'in:relevance,downloads,updated,newest'], 'tag' => ['nullable', 'string', 'regex:/^[a-z0-9_+-]{1,40}$/D'], 'fitting' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1', 'max:500']];
+    private const array WANTED = ['q' => ['nullable', 'string', 'max:100'], 'sort' => ['nullable', 'string', 'in:relevance,downloads,followers,updated,newest'], 'game' => ['nullable', 'string', 'regex:/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/D'], 'loader' => ['nullable', 'string', 'in:fabric,forge,neoforge,quilt'], 'tag' => ['nullable', 'string', 'regex:/^[a-z0-9_+-]{1,40}$/D'], 'fitting' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1', 'max:500']];
 
     /** Asked by the menu of every server, so it neither asks the node nor anybody else. */
     public function here(Request $request, Server $server): JsonResponse
@@ -41,7 +41,7 @@ final class BrowseController
                 'kinds' => array_values(array_diff($setup->types(), Limits::kinds($server))),
                 'sources' => array_values(array_column(array_filter($all, fn (array $one): bool => ! in_array($one['id'], Limits::sources($server), true)), 'name')),
             ],
-            'setup' => ['types' => array_values(array_intersect($setup->types(), Limits::kinds($server)))] + $setup->toArray(), 'sources' => $offered,
+            'setup' => ['types' => array_values(array_intersect($setup->types(), Limits::kinds($server)))] + $setup->toArray(), 'sources' => $offered, 'left' => Sources::left($setup),
             'up_to' => Limits::mb($server),
             'can' => array_combine($all = ['install', 'manage', 'packs'], array_map(fn (string $what): bool => Guard::can($request, $server, $what), $all)) + ['backup' => $request->user()->can('backup.create', $server) && $server->backup_limit > 0],
             'change' => $running?->uuid,
@@ -56,6 +56,24 @@ final class BrowseController
         Guard::let($request, $server, 'view');
 
         return new JsonResponse(['games' => Sources::on('modrinth') ? Modrinth::games() : []]);
+    }
+
+    /** Every world folder of the server; the first one is the world it plays. */
+    public function worlds(Request $request, Server $server): JsonResponse
+    {
+        Guard::let($request, $server, 'view');
+        $node = new Node($server);
+        $setup = Setup::of($server, $node);
+        $all = [];
+        foreach ($setup->about()['game'] === 'minecraft' ? array_filter($node->folder(''), fn (array $one): bool => $one['folder']) : [] as $name => $_) {
+            $name = (string) $name;
+            // Copies Market and Versions have put aside are not worlds to work on.
+            if ($name !== $setup->world && preg_match('/^\.|^(plugins|mods|libraries|versions|config|logs|cache|crash-reports)$|_(before|after)_\d+$/', $name) !== 1 && count($all) < 20 && isset($node->folder($name)['level.dat'])) {
+                $all[] = $name;
+            }
+        }
+
+        return new JsonResponse(['worlds' => [$setup->world, ...$all]]);
     }
 
     public function choose(Request $request, Server $server): JsonResponse
@@ -99,13 +117,13 @@ final class BrowseController
         $want = $said->validated();
         // The same choice as in src/Browse.tsx, choice(): what is asked for if it is there, or else what comes first.
         $types = array_values(array_filter($types, fn (string $type): bool => array_any($offered, fn (array $one): bool => in_array($type, $one['types'], true))));
-        $type = in_array($want['type'] ?? '', $types, true) ? $want['type'] : ($types[0] ?? null);
+        $type = in_array($want['type'] ?? '', $types, true) ? $want['type'] : (array_find($types, $setup->can(...)) ?? $types[0] ?? null);
         $from = array_values(array_filter($offered, fn (array $one): bool => in_array($type, $one['types'], true)));
         $one = array_find($from, fn (array $one): bool => $one['id'] === ($want['source'] ?? '')) ?? $from[0] ?? null;
         if ($type === null || $one === null) {
             return null;
         }
-        $ask = ['source' => $one['id'], 'type' => $type, 'q' => $want['q'] ?? '', 'sort' => in_array($want['sort'] ?? '', $one['sorts'], true) ? $want['sort'] : $one['sorts'][0], 'tag' => $want['tag'] ?? '', 'fitting' => ($want['all'] ?? false) ? 0 : 1, 'page' => (int) ($want['page'] ?? 1)];
+        $ask = ['source' => $one['id'], 'type' => $type, 'q' => $want['q'] ?? '', 'sort' => in_array($want['sort'] ?? '', $one['sorts'], true) ? $want['sort'] : $one['sorts'][0], 'tag' => $want['tag'] ?? '', 'game' => $type === 'modpack' ? $want['game'] ?? '' : '', 'loader' => $type === 'modpack' ? $want['loader'] ?? '' : '', 'fitting' => $type === 'modpack' || ($want['all'] ?? false) ? 0 : 1, 'page' => (int) ($want['page'] ?? 1)];
         $known = function (callable $say): ?array {
             try {
                 return Ask::gently($say, now: true);
@@ -120,7 +138,7 @@ final class BrowseController
     /** @param array<string, mixed> $want @return array<string, mixed> */
     private function found(Server $server, Setup $setup, Source $source, string $type, array $want): array
     {
-        $found = $source->search($setup, $type, ['q' => trim($want['q'] ?? ''), 'sort' => $want['sort'] ?? 'relevance', 'tag' => $want['tag'] ?? '', 'fitting' => (bool) ($want['fitting'] ?? true), 'page' => (int) ($want['page'] ?? 1)]);
+        $found = $source->search($setup, $type, ['q' => trim($want['q'] ?? ''), 'sort' => $want['sort'] ?? 'relevance', 'tag' => $want['tag'] ?? '', 'game' => $want['game'] ?? '', 'loader' => $want['loader'] ?? '', 'fitting' => $type !== 'modpack' && ($want['fitting'] ?? true), 'page' => (int) ($want['page'] ?? 1)]);
         $here = $this->installed($server, $setup);
 
         return [
@@ -157,6 +175,22 @@ final class BrowseController
         $one = $source->version($this->id($request), $this->id($request, 'version'), $setup, $type);
 
         return new JsonResponse($this->brief($one, $setup, $type) + ['changes' => Page::tree($one['changes']), 'needs' => array_map(fn (array $need): array => $need + ['name' => $this->called($need)], array_slice(array_values(array_filter($one['needs'], fn (array $need): bool => $need['kind'] !== 'inside')), 0, 20))]);
+    }
+
+    /** Which projects are in one version of a pack. CurseForge says it only once a pack is read. */
+    public function inside(Request $request, Server $server): JsonResponse
+    {
+        [$setup, $source, $type] = $this->from($request, $server);
+        if (! $source instanceof Modrinth || $type !== 'modpack') {
+            return new JsonResponse(['inside' => null]);
+        }
+        $needs = array_filter($source->version($this->id($request), $this->id($request, 'version'), $setup, $type)['needs'], fn (array $need): bool => $need['kind'] === 'inside');
+        $found = $source->projects(array_slice(array_values(array_unique(array_filter(array_column($needs, 'id')))), 0, 1000));
+        usort($found, fn (array $a, array $b): int => strcasecmp($a['title'], $b['title']));
+        $said = array_map(fn (array $one): array => ['title' => $one['title'], 'icon' => Page::picture($one['icon']), 'link' => Page::link($one['link'])], $found);
+
+        // Files that belong to no project have only a name.
+        return new JsonResponse(['inside' => $said, 'more' => array_values(array_filter(array_map(fn (array $need): string => $need['id'] === null ? $need['title'] : '', $needs)))]);
     }
 
     public function changes(Request $request, Server $server): JsonResponse
@@ -211,9 +245,9 @@ final class BrowseController
     /** What we know to be installed, from the last look at the folders. @return array<string, string> version by source:project */
     private function installed(Server $server, Setup $setup): array
     {
-        $folders = (new Shelf($server, $setup, new Node($server)))->folders();
+        $places = (new Shelf($server, $setup, new Node($server)))->places();
 
-        return Known::query()->where('server_id', $server->id)->whereNotNull('origin')->get()->filter(fn (Known $row): bool => in_array(Node::parent($row->path), $folders, true))->mapWithKeys(fn (Known $row): array => [$row->origin['source'].':'.$row->origin['project'] => $row->origin['number']])->all();
+        return Known::query()->where('server_id', $server->id)->whereNotNull('origin')->get()->filter(fn (Known $row): bool => isset($places[Node::parent($row->path)]))->mapWithKeys(fn (Known $row): array => [$row->origin['source'].':'.$row->origin['project'] => $row->origin['number']])->all();
     }
 
     private function called(array $need): string

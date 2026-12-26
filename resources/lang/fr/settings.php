@@ -48,6 +48,10 @@ return [
         'label' => 'Jours pendant lesquels un changement peut être annulé',
         'help' => 'Les anciens fichiers attendent dans le dossier .market du serveur et comptent dans son espace disque.',
     ],
+    'look' => [
+        'label' => 'Chercher chaque jour des versions plus récentes',
+        'help' => 'Un petit nombre dans le menu indique combien il y en a. Rien n’est jamais mis à jour tout seul.',
+    ],
     'blocked' => [
         'label' => 'Projets bloqués',
         'help' => 'Un lien vers la page du projet, ou son nom dans l’adresse. Personne ne peut les trouver ni les installer.',

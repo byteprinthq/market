@@ -4,10 +4,19 @@ declare(strict_types=1);
 
 namespace Market;
 
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Pterodactyl\Facades\Activity;
+use Pterodactyl\Contracts\Backups\InitiatesBackups;
+use Pterodactyl\Exceptions\Service\Backup\TooManyBackupsException;
 use Pterodactyl\Models\Backup;
+use Pterodactyl\Models\User;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Throwable;
+use Versions\Refused;
+use Versions\SourceDown;
+use Versions\Versions;
 
 /**
  * Carries out the steps of a change. A new file is first brought into the change's own folder on the server and checked there;
@@ -16,12 +25,29 @@ use Throwable;
 final class Worker
 {
     /** Where the node may fetch by itself: well known places, and only files whose checksum is known. Everything else goes through the panel. */
-    private const array DIRECT = ['cdn.modrinth.com', 'hangarcdn.papermc.io', ...Pack::HOSTS];
+    private const array DIRECT = ['cdn.modrinth.com', 'hangarcdn.papermc.io', ...Pack::HOSTS, ...Pack::CURSE];
 
     /** Seconds after which no new step is begun. */
     private const int SPAN = 25;
 
     private const int TRIES = 4;
+
+    /** So many small files, and so many bytes of them, go to the node together. */
+    private const int MANY = 400;
+
+    private const int MANY_BYTES = 12 * 1024 * 1024;
+
+    /** Seconds until a server that does not stop, or does not come up, is given up. Large packs need many minutes for their first start. */
+    private const int STOP = 180;
+
+    private const int PATIENCE = 45;
+
+    private const int BACKUP = 900;
+
+    private const int START = 1500;
+
+    /** Kinds that move the whole server: they stop it, and it runs again afterwards if it did before. */
+    private const array WHOLE = ['pack', 'unpack'];
 
     /** Workers that may die in one step, one after the other. */
     private const int DEATHS = 20;
@@ -29,6 +55,9 @@ final class Worker
     private readonly Node $node;
 
     private readonly float $began;
+
+    /** So many of the next files are not worth a look for more to go with them. */
+    private int $alone = 0;
 
     public function __construct(private readonly Change $change)
     {
@@ -84,6 +113,7 @@ final class Worker
             return min(60, max(5 * $this->change->tries, (int) ($trouble->values['wait'] ?? 0)));
         }
         $this->change->update(['status' => 'failed', 'trouble' => ['why' => $trouble->why, 'values' => (object) $trouble->values]]);
+        $this->hold(false);
         $log = Activity::event('market:failed')->subject($this->change->server)->property(['name' => $this->change->about['title'] ?? '', 'reason' => $trouble->words()]);
         ($this->change->user === null ? $log : $log->actor($this->change->user))->log();
 
@@ -104,9 +134,9 @@ final class Worker
     private function forward(): ?int
     {
         if ($this->change->kind === 'pack' && ! $this->change->steps()->exists()) {
-            $agreed = $this->change->about['agreed'];
-            $this->change->plan(Pack::open($this->fetchPack())->steps($this->change, Setup::of($this->change->server, $this->node), $this->node, $agreed['aside'], $agreed['backup']));
+            $this->change->plan($this->pack()->steps($this->change, Setup::of($this->change->server, $this->node), $this->node, $this->change->about['agreed']));
         }
+        $this->hold(true);
         $this->change->update(['status' => 'running', 'trouble' => null, 'about' => ['steps' => $this->change->about['steps'] ?? $this->change->steps()->count()] + $this->change->about]);
         while (($some = $this->change->steps()->where('done', false)->limit(20)->get())->isNotEmpty()) {
             foreach ($some as $at => $step) {
@@ -114,6 +144,11 @@ final class Worker
                     $this->change->touch();
 
                     return 0;
+                }
+                if (($step->act === 'entry' && $this->many()) || ($step->act === 'aside' && $this->manyAside())) {
+                    Cache::forget("market:tried:{$this->change->id}");
+
+                    continue 2;
                 }
                 if ($step->act === 'put') {
                     $this->ahead($some->slice($at, 3)->all());
@@ -137,7 +172,15 @@ final class Worker
 
     private function back(): ?int
     {
-        $this->settleHalf();
+        $this->hold(true);
+        if (in_array($this->change->kind, self::WHOLE, true) && ! $this->offline()) {
+            return 3;
+        }
+        if (! $this->settleHalf()) {
+            $this->change->touch();
+
+            return 3;
+        }
         while (($some = $this->change->steps()->reorder('place', 'desc')->where('done', true)->limit(20)->get())->isNotEmpty()) {
             foreach ($some as $step) {
                 if ($this->late()) {
@@ -145,7 +188,16 @@ final class Worker
 
                     return 0;
                 }
-                $this->takeBack($step);
+                if (($step->act === 'entry' && $this->manyBack($this->plain(true))) || ($step->act === 'aside' && $this->manyAsideBack())) {
+                    Cache::forget("market:tried:{$this->change->id}");
+
+                    continue 2;
+                }
+                if (! $this->takeBack($step)) {
+                    $this->change->touch();
+
+                    return 3;
+                }
                 $step->update(['done' => false]);
                 Cache::forget("market:tried:{$this->change->id}");
             }
@@ -163,7 +215,21 @@ final class Worker
             $this->node->tidy($this->change->home());
         }
         @unlink($this->change->pack());
+        @unlink($this->change->side());
         Setup::forget($this->change->server);
+        $this->hold(false);
+        if ($this->change->kind === 'unpack') {
+            // With it go its older versions and packs it had replaced: none of them is there again because the newest is gone.
+            $status === 'done'
+                ? Packed::query()->where('server_id', $this->change->server_id)->whereNull('gone_by')->where('id', '<=', $this->change->about['pack_id'] ?? 0)->update(['gone_by' => $this->change->id])
+                : Packed::query()->where('server_id', $this->change->server_id)->where('gone_by', $this->change->id)->update(['gone_by' => null]);
+        }
+        // It ran before, so after taking everything back it runs again, unless whoever took it back may not start it.
+        $by = User::query()->find($this->change->about['back_by'] ?? null);
+        if ($status === 'undone' && ($this->change->about['was_running'] ?? false) && ($by === null || $by->can('control.start', $this->change->server))) {
+            $this->change->about = ['started' => time()] + $this->change->about;
+            rescue(fn () => $this->node->power('start'));
+        }
         $this->change->update(['status' => $status, 'trouble' => null, 'tries' => 0, 'kept' => $status === 'done' || $kept]);
     }
 
@@ -177,18 +243,211 @@ final class Worker
             'unpack' => $this->unpack($step),
             'rename' => $this->rename($step),
             'lines' => $this->lines($step),
+            'stop' => $this->stop($step),
+            'software' => $this->software($step),
+            'book' => $this->book(),
+            'start' => $this->start($step),
             default => throw new Trouble('unknown'),
         };
     }
 
     private function backup(Step $step): bool
     {
+        if (! isset($step->data['backup'])) {
+            try {
+                $step->note(['backup' => app(InitiatesBackups::class)->initiate($this->change->server, mb_substr((string) $step->data['name'], 0, 100))->uuid]);
+            } catch (TooManyBackupsException|TooManyRequestsHttpException) {
+                throw new Trouble('backups');
+            }
+
+            return false;
+        }
         $backup = Backup::query()->where('server_id', $this->change->server_id)->where('uuid', $step->data['backup'])->first();
-        if ($backup === null || ($backup->completed_at !== null && ! $backup->is_successful)) {
+        // A node that was restarted in the middle never says a word about it again. Large servers get their time: two minutes for each GB.
+        $lost = $backup !== null && $backup->completed_at === null && $backup->created_at->diffInSeconds(now()) > max(self::BACKUP, intdiv($this->node->status()['disk'], 1024 ** 3) * 120);
+        if ($backup === null || $lost || ($backup->completed_at !== null && ! $backup->is_successful)) {
+            // Going on makes a new one.
+            $step->note(['backup' => null]);
             throw new Trouble('backup');
         }
 
         return $backup->completed_at !== null;
+    }
+
+    private function hold(bool $on): void
+    {
+        if (! in_array($this->change->kind, self::WHOLE, true) || Versioned::there() !== 'yes') {
+            return;
+        }
+        $on ? Versions::hold($this->change->server, Move::BY, 30) : Versions::release($this->change->server, Move::BY);
+    }
+
+    private function stop(Step $step): bool
+    {
+        return $this->offline();
+    }
+
+    /** Asks the server to stop, once, and says whether it is off. Nobody is thrown out by force: that can damage a world. */
+    private function offline(): bool
+    {
+        $asked = "market:stopping:{$this->change->id}";
+        $state = $this->node->status()['state'];
+        if ($state === 'offline') {
+            Cache::forget($asked);
+
+            return true;
+        }
+        [$since, $loading] = Cache::get($asked) ?? [null, false];
+        if ($since === null) {
+            $this->node->power('stop');
+            Cache::put($asked, [time(), $state === 'starting'], 3600);
+        } elseif ($loading && time() - $since > self::PATIENCE && $this->neverUp()) {
+            $this->node->power('kill');
+        } elseif (time() - $since > self::STOP) {
+            Cache::forget($asked);
+            throw new Trouble('stop');
+        }
+
+        return false;
+    }
+
+    /**
+     * A pack that hangs while it loads hears no "stop", and that is when people want everything back. It may be ended the hard way only
+     * where nothing can be lost: it was never up, and the world it has open is a copy that goes away with it.
+     */
+    private function neverUp(): bool
+    {
+        $steps = $this->change->steps()->whereIn('act', ['software', 'start'])->get()->keyBy('act');
+
+        return $this->change->status === 'undoing' && ($steps->get('start')?->data['ran'] ?? null) === false
+            && $steps->get('software')?->done === true && in_array($steps->get('software')->data['want']['world'] ?? null, ['along', 'fresh'], true);
+    }
+
+    /** The other software is a change of Versions: with its own checks, and the rights of the person who agreed to it. */
+    private function software(Step $step): bool
+    {
+        if (! $this->offline()) {
+            return false;
+        }
+        if (! isset($step->data['id'])) {
+            $back = $step->data['back'] ?? null;
+            $this->asked($step, 'id', fn (User $user): int => $back !== null && Versions::undoable($this->change->server, $back)
+                ? Versions::back($this->change->server, $user, $back, Move::BY)
+                : Versions::begin($this->change->server, $user, $step->data['want'], Move::BY));
+
+            return false;
+        }
+        if (! $this->arrived($step, 'id')) {
+            return false;
+        }
+        Setup::forget($this->change->server);
+
+        return true;
+    }
+
+    /** Waits for a change of Versions. When it fails, the server is as before and our step has not happened. */
+    private function arrived(Step $step, string $key): bool
+    {
+        $now = Versions::look($this->change->server, $step->data[$key]);
+        if (($now['status'] ?? null) === 'running') {
+            return false;
+        }
+        if (($now['status'] ?? null) !== 'done') {
+            $step->note([$key => null]);
+            throw new Trouble('software', ['reason' => (string) ($now['reason'] ?? '')]);
+        }
+
+        return true;
+    }
+
+    /**
+     * Asks Versions for a change and keeps its number.
+     *
+     * @param  callable(User): int  $do
+     */
+    private function asked(Step $step, string $key, callable $do): void
+    {
+        if (Versioned::there() !== 'yes') {
+            throw new Trouble('versions_'.Versioned::there());
+        }
+        $user = User::query()->find($this->change->about['back_by'] ?? $this->change->user_id) ?? throw new Trouble('software_rights');
+        try {
+            $step->note([$key => $do($user)]);
+        } catch (Refused $refused) {
+            if ($refused->getMessage() === 'reading') {
+                return; // it looks at the server file first: asked again in a moment
+            }
+            $key = "ext-versions::ui.stops.{$refused->getMessage()}";
+            throw new Trouble('software', ['reason' => trans()->has($key) ? (string) __($key, [], $user->language) : '']);
+        } catch (SourceDown) {
+            throw new Trouble('silent', ['name' => 'Versions']);
+        } catch (HttpException) {
+            throw new Trouble('software_rights');
+        }
+    }
+
+    /** Before the first start, which rewrites many settings: what came, and what was there before it. */
+    private function book(): bool
+    {
+        $about = $this->change->about;
+        $before = Packed::current($this->change->server);
+        $base = $before !== null && $before->about['project'] === ($about['project'] ?? null) ? $before : null;
+        $steps = $this->change->steps()->whereIn('act', ['software', 'rename'])->get();
+        $software = $steps->firstWhere('act', 'software');
+        $from = $software === null ? null : Versions::look($this->change->server, $software->data['id'])['from'] ?? null;
+        Packed::query()->updateOrCreate(['change_id' => $this->change->id], ['server_id' => $this->change->server_id, 'files' => $this->pack()->brought($this->change, $base, $this->node), 'about' => [
+            'source' => $about['source'] ?? 'modrinth', 'project' => $about['project'], 'version' => $about['version'] ?? '', 'number' => $about['number'], 'title' => $about['title'], 'icon' => $about['picture'] ?? null,
+            'game' => $about['review']['game'], 'loader' => $about['review']['loader'],
+            // The way back leads to what ran before the first pack, however often it was updated since.
+            'before' => $before?->about['before'] ?? $from,
+            'software' => isset($before?->about['before']) ? null : $software?->data['id'],
+            'folders' => $before?->about['folders'] ?? $steps->where('act', 'rename')->map(fn (Step $one): array => [$one->path, $one->data['to']])->values()->all(),
+        ]]);
+
+        return true;
+    }
+
+    /** Watched until the server is really up. A machine that starts it again after a crash is not taken for a start that worked. */
+    private function start(Step $step): bool
+    {
+        $now = $this->node->status();
+        if (! isset($step->data['sent'])) {
+            if (! (new Move($this->change->server, $this->change->user ?? new User, Setup::of($this->change->server, $this->node), $this->node))->eula()) {
+                // The yes to Mojang's licence belongs to a person. The panel asks for it in the console.
+                $this->change->update(['about' => ['note' => 'eula'] + $this->change->about]);
+
+                return true;
+            }
+            if ($now['state'] === 'offline') {
+                $this->change->update(['about' => ['started' => time()] + $this->change->about]);
+                $this->node->power('start');
+            }
+            $step->note(['sent' => time(), 'seen' => false, 'up' => 0, 'ran' => false]);
+
+            return false;
+        }
+        $since = time() - $step->data['sent'];
+        if ($now['state'] === 'running') {
+            $step->note(['ran' => true]);
+
+            return true;
+        }
+        if ($now['state'] === 'offline' ? $step->data['seen'] || $since > 60 : $now['uptime'] + 5 < $step->data['up']) {
+            $step->note(['sent' => null]);
+            $this->offline();
+            throw new Trouble('crashed');
+        }
+        if ($since > self::START) {
+            $step->note(['ran' => null]); // some eggs never say that they are up: somebody may be playing
+            $this->change->update(['about' => ['note' => 'slow'] + $this->change->about]);
+
+            return true;
+        }
+        if ($now['state'] !== 'offline') {
+            $step->note(['seen' => true, 'up' => $now['uptime']]);
+        }
+
+        return false;
     }
 
     private function aside(Step $step): bool
@@ -298,7 +557,7 @@ final class Worker
                 }
             }
             if ($sums === null) {
-                $sums = Outside::save($step->data['url'], $temp, Limits::bytes($this->change->server), $this->left(), ['Accept' => '*/*'], ($step->data['pack'] ?? false) ? Pack::HOSTS : null);
+                $sums = Outside::save($step->data['url'], $temp, Limits::bytes($this->change->server), $this->left(), ['Accept' => '*/*'], match ($step->data['pack'] ?? false) { false => null, 'curseforge' => Pack::CURSE, default => Pack::HOSTS });
                 $this->check($step, $sums);
                 $this->look($step, $temp);
                 $this->node->send($temp, $this->incoming($step), $this->left());
@@ -343,6 +602,159 @@ final class Worker
         return Jar::about($temp) ?? throw new Trouble('odd', ['name' => $step->data['title']]);
     }
 
+    /**
+     * The next files out of the pack that are new and need nothing else, so that they can go or come back together.
+     *
+     * @return Collection<int, Step>
+     */
+    private function plain(bool $done): Collection
+    {
+        if ($this->alone-- > 0) {
+            return collect();
+        }
+        $this->alone = 0;
+        $bytes = 0;
+        $found = $this->change->steps()->reorder('place', $done ? 'desc' : 'asc')->where('done', $done)->where('act', 'entry')->limit(self::MANY)->get()
+            ->filter(fn (Step $step): bool => ($step->data['old'] ?? []) === [] && ($done || ! isset($step->data['ready'])) && ! str_ends_with(strtolower($step->path), '.jar'))
+            ->takeWhile(function (Step $step) use (&$bytes, $done): bool {
+                return $done || ($bytes += $step->data['size']) <= self::MANY_BYTES;
+            })->values();
+        $this->alone = $found->count() < 5 ? 100 : 0;
+
+        return $found;
+    }
+
+    /** Packs bring thousands of small settings. The node unpacks them in one go instead of taking them one by one. False: nothing done, they go one by one. */
+    private function many(): bool
+    {
+        if ($this->change->about['single'] ?? false) {
+            return false;
+        }
+        $begun = $this->change->about['many'] ?? null;
+        // The first line of defence is the list itself: it is written down before a file is there, so that a stop in the middle leaves nothing behind.
+        $steps = $begun !== null ? $this->change->steps()->whereIn('id', $begun)->get() : $this->plain(false)->filter(fn (Step $step): bool => $this->node->stat($step->path) === null)->values();
+        if ($begun === null) {
+            $side = $steps->first()?->data['side'] ?? false;
+            $steps = $steps->filter(fn (Step $step): bool => ($step->data['side'] ?? false) === $side)->values();
+            if ($steps->count() < 5) {
+                $this->alone = max($this->alone, 100);
+
+                return false;
+            }
+            $folders = [];
+            foreach ($steps as $step) {
+                $new = [];
+                for ($folder = Node::parent($step->path); $folder !== '' && ! isset($folders[$folder]) && $this->node->stat($folder) === null; $folder = Node::parent($folder)) {
+                    $folders[$folder] = true;
+                    $new[] = $folder;
+                }
+                $new === [] || $step->note(['new' => $new]);
+            }
+            $this->change->update(['about' => ['many' => $steps->pluck('id')->all()] + $this->change->about]);
+        }
+        $zip = $this->change->home('new/many.zip');
+        $temp = (string) tempnam(sys_get_temp_dir(), Shelf::TEMP);
+        try {
+            Pack::gather(($steps->first()->data['side'] ?? false) ? $this->fetch($this->change->side(), $this->change->about['side']) : $this->fetchPack(), $steps->map(fn (Step $step): array => ['path' => $step->path, 'at' => $step->data['at'], 'size' => $step->data['size']])->all(), $temp);
+            $this->node->send($temp, $zip, $this->left());
+            $this->node->unpack($zip, $this->left());
+            $this->node->delete($zip);
+            $odd = $steps->first(fn (Step $step): bool => ($this->node->stat($step->path)['size'] ?? null) !== $step->data['size']);
+            if ($odd !== null) {
+                throw new Trouble('missing', ['name' => basename($odd->path)]);
+            }
+        } catch (Trouble $trouble) {
+            if ($trouble->why === 'space') {
+                throw $trouble;
+            }
+            // A node that cannot unpack, or a file it does not let through: one by one then, where the fault has a name.
+            $this->node->deleteAll([$zip, ...$steps->pluck('path')]);
+            $this->change->update(['about' => ['single' => true] + array_diff_key($this->change->about, ['many' => 1])]);
+
+            return false;
+        } finally {
+            @unlink($temp);
+        }
+        $this->change->steps()->whereIn('id', $steps->pluck('id'))->update(['done' => true]);
+        $this->change->update(['about' => array_diff_key($this->change->about, ['many' => 1])]);
+
+        return true;
+    }
+
+    /** @param Collection<int, Step> $steps */
+    private function manyBack(Collection $steps): bool
+    {
+        if ($steps->count() < 5) {
+            return false;
+        }
+        $free = $steps->filter(fn (Step $step): bool => $this->node->stat($this->change->home("undone/{$step->path}")) === null);
+        $this->node->moveAll($free->mapWithKeys(fn (Step $step): array => [$step->path => $this->change->home("undone/{$step->path}")])->all());
+        $this->sweep($steps);
+        $this->change->steps()->whereIn('id', $steps->pluck('id'))->update(['done' => false]);
+
+        return true;
+    }
+
+    /** Files Market knows nothing about are put aside together. @return Collection<int, Step> */
+    private function unknown(bool $done): Collection
+    {
+        if ($this->alone-- > 0) {
+            return collect();
+        }
+        $steps = $this->change->steps()->reorder('place', $done ? 'desc' : 'asc')->where('done', $done)->where('act', 'aside')->limit(self::MANY)->get();
+        $known = $done ? [] : array_flip(Known::query()->where('server_id', $this->change->server_id)->whereIn('path', $steps->pluck('path'))->pluck('path')->all());
+        $found = $steps->filter(fn (Step $step): bool => ! isset($known[$step->path]) && array_filter($step->data['was'] ?? []) === [])->values();
+        $this->alone = $found->count() < 5 ? 100 : 0;
+
+        return $found;
+    }
+
+    private function manyAside(): bool
+    {
+        $begun = $this->change->about['moving'] ?? null;
+        $steps = $begun !== null ? $this->change->steps()->whereIn('id', $begun)->get() : $this->unknown(false);
+        if ($begun === null) {
+            if ($steps->count() < 5) {
+                return false;
+            }
+            // Written down first: a stop in the middle knows what to bring back.
+            $this->change->update(['about' => ['moving' => $steps->pluck('id')->all()] + $this->change->about]);
+        }
+        $this->node->moveAll($steps->filter(fn (Step $step): bool => $this->node->stat($this->change->home("old/{$step->path}")) === null)->mapWithKeys(fn (Step $step): array => [$step->path => $this->change->home("old/{$step->path}")])->all());
+        $this->change->steps()->whereIn('id', $steps->pluck('id'))->update(['done' => true]);
+        $this->change->update(['about' => array_diff_key($this->change->about, ['moving' => 1])]);
+
+        return true;
+    }
+
+    private function manyAsideBack(): bool
+    {
+        $steps = $this->unknown(true);
+        if ($steps->count() < 5) {
+            return false;
+        }
+        $this->broughtBack($steps);
+        $this->change->steps()->whereIn('id', $steps->pluck('id'))->update(['done' => false]);
+
+        return true;
+    }
+
+    /** What lies where an old file was by now stays there, and the old one stays aside. @param Collection<int, Step> $steps */
+    private function broughtBack(Collection $steps): void
+    {
+        $this->node->moveAll($steps->filter(fn (Step $step): bool => $this->node->stat($step->path) === null)->mapWithKeys(fn (Step $step): array => [$this->change->home("old/{$step->path}") => $step->path])->all());
+    }
+
+    /** Folders that came with these files go when nothing is left in them, the innermost first. @param Collection<int, Step> $steps */
+    private function sweep(Collection $steps): void
+    {
+        foreach ($steps->flatMap(fn (Step $step): array => $step->data['new'] ?? [])->unique()->sortByDesc(fn (string $folder): int => substr_count($folder, '/')) as $folder) {
+            if (($this->node->stat($folder)['folder'] ?? false) && $this->node->folder($folder) === []) {
+                $this->node->delete($folder);
+            }
+        }
+    }
+
     private function entry(Step $step): bool
     {
         if (isset($step->data['ready'])) {
@@ -350,7 +762,7 @@ final class Worker
         }
         $temp = (string) tempnam(sys_get_temp_dir(), Shelf::TEMP);
         try {
-            Pack::copy($this->fetchPack(), $step->data['at'], $step->data['size'], $temp);
+            Pack::copy(($step->data['side'] ?? false) ? $this->fetch($this->change->side(), $this->change->about['side']) : $this->fetchPack(), $step->data['at'], $step->data['size'], $temp);
             $this->node->send($temp, $this->incoming($step), $this->left());
             $step->note(['ready' => str_ends_with(strtolower($step->path), '.jar') ? (string) sha1_file($temp) : '']);
 
@@ -363,10 +775,20 @@ final class Worker
     /** The pack may be gone after a restart of the panel, so it is simply fetched again; its checksum says that it is the same one. */
     private function fetchPack(): string
     {
-        $path = $this->change->pack();
+        return $this->fetch($this->change->pack(), $this->change->about['pack']);
+    }
+
+    private function pack(): Pack
+    {
+        return Pack::open($this->fetchPack(), isset($this->change->about['side']) ? $this->fetch($this->change->side(), $this->change->about['side']) : null)
+            ->without($this->change->about['review']['players'] ?? []);
+    }
+
+    /** @param array{url: string, sums: array<string, string>} $about */
+    private function fetch(string $path, array $about): string
+    {
         if (! is_file($path)) {
-            $about = $this->change->about['pack'];
-            $sums = Outside::save($about['url'], "$path.part", Shelf::limit() * 5, $this->left(), hosts: Pack::HOSTS);
+            $sums = Outside::save($about['url'], "$path.part", Shelf::limit() * 5, $this->left(), hosts: ($this->change->about['source'] ?? '') === 'curseforge' ? Pack::CURSE : Pack::HOSTS);
             foreach ($about['sums'] as $kind => $sum) {
                 if (! hash_equals(strtolower((string) $sum), (string) ($sums[$kind] ?? ''))) {
                     @unlink("$path.part");
@@ -382,7 +804,7 @@ final class Worker
     private function read(): ?int
     {
         $server = $this->change->server;
-        $review = Pack::open($this->fetchPack())->review($this->change, Setup::of($server, $this->node), $this->node);
+        $review = $this->pack()->review($this->change, Setup::of($server, $this->node), $this->node);
         $this->change->update(['status' => 'review', 'tries' => 0, 'about' => array_merge($this->change->about, ['review' => $review])]);
 
         return null;
@@ -446,11 +868,27 @@ final class Worker
     }
 
     /** A change that stopped may have stopped inside of a step: the old file already aside, the new one not there yet. */
-    private function settleHalf(): void
+    private function settleHalf(): bool
     {
+        if (isset($this->change->about['moving'])) {
+            $this->broughtBack($this->change->steps()->whereIn('id', $this->change->about['moving'])->get());
+            $this->change->update(['about' => array_diff_key($this->change->about, ['moving' => 1])]);
+        }
+        if (isset($this->change->about['many'])) {
+            $steps = $this->change->steps()->whereIn('id', $this->change->about['many'])->get();
+            $this->node->deleteAll([$this->change->home('new/many.zip'), ...$steps->pluck('path')]);
+            $this->sweep($steps);
+            $this->change->update(['about' => array_diff_key($this->change->about, ['many' => 1])]);
+        }
         $step = $this->change->steps()->where('done', false)->first();
         if ($step === null || $step->data === []) {
-            return;
+            return true;
+        }
+        if ($step->act === 'software') {
+            return $this->settleSoftware($step);
+        }
+        if (in_array($step->act, ['stop', 'backup', 'book', 'start'], true)) {
+            return true;
         }
         $placed = isset($step->data['ready']) && $this->node->stat($this->incoming($step)) === null && $this->node->stat($step->path) !== null;
         if ($placed || in_array($step->act, ['rename', 'lines'], true)) {
@@ -459,20 +897,91 @@ final class Worker
             $this->restore($step);
         }
         $step->update(['data' => array_diff_key($step->data, ['was' => 1, 'ready' => 1])]);
+
+        return true;
     }
 
-    private function takeBack(Step $step): void
+    /** Stopped while Versions was still at it: it is asked to stop, or its change is taken back when it was too late for that. */
+    private function settleSoftware(Step $step): bool
     {
-        if ($step->act === 'backup') {
-            return;
+        if (! isset($step->data['id'])) {
+            return true;
+        }
+        $now = Versioned::there() === 'yes' ? Versions::look($this->change->server, $step->data['id']) : null;
+        if (($now['status'] ?? null) === 'running') {
+            $user = User::query()->find($this->change->about['back_by'] ?? $this->change->user_id);
+            $user === null || rescue(fn () => Versions::cancel($this->change->server, $user, $step->data['id']), report: false);
+
+            return false;
+        }
+        if (($now['status'] ?? null) === 'done') {
+            return $this->softwareBack($step);
+        }
+        $step->note(['id' => null]);
+
+        return true;
+    }
+
+    /** Versions keeps one way back. Where that is gone, the software from before is fetched anew. */
+    private function softwareBack(Step $step): bool
+    {
+        if (! isset($step->data['undo'])) {
+            $id = $step->data['id'];
+            $from = Versioned::there() === 'yes' ? Versions::look($this->change->server, $id)['from'] ?? [] : [];
+            $this->asked($step, 'undo', function (User $user) use ($id, $from): int {
+                if (Versions::undoable($this->change->server, $id)) {
+                    return Versions::back($this->change->server, $user, $id, Move::BY);
+                }
+                if (! isset($from['software'], $from['version'])) {
+                    throw new Trouble('software_back');
+                }
+                $want = ['software' => $from['software'], 'version' => $from['version'], 'build' => $from['build'] ?? null];
+                $older = (Versions::plan($this->change->server, $user, $want + ['world' => 'along'], Move::BY)['worlds'] ?? '') === 'older';
+
+                return Versions::begin($this->change->server, $user, $want + ['world' => $older ? 'fresh' : 'along'], Move::BY);
+            });
+
+            return false;
+        }
+        if (! $this->arrived($step, 'undo')) {
+            return false;
+        }
+        $step->note(['id' => null, 'undo' => null]);
+        Setup::forget($this->change->server);
+
+        return true;
+    }
+
+    /** False: not finished yet, ask again in a moment. */
+    private function takeBack(Step $step): bool
+    {
+        if ($step->act === 'software') {
+            return $this->softwareBack($step);
+        }
+        if ($step->act === 'book') {
+            Packed::query()->where('change_id', $this->change->id)->delete();
+
+            return true;
+        }
+        if ($step->act === 'start') {
+            $step->note(['sent' => null]);
+
+            return true;
+        }
+        if (in_array($step->act, ['stop', 'backup'], true)) {
+            return true;
         }
         if ($step->act === 'rename') {
+            // A folder that was put aside as a whole: what has grown in its place since then is kept beside it.
+            if (($step->data['folder'] ?? false) && $this->node->stat($step->path) !== null && $this->node->stat($step->data['to']) !== null) {
+                $this->node->move($step->path, "{$step->path}_after_{$this->change->id}");
+            }
             if ($this->node->stat($step->path) === null && $this->node->stat($step->data['to']) !== null) {
                 $this->node->move($step->data['to'], $step->path);
             }
             $this->follow($step->data['to'], $step->path);
 
-            return;
+            return true;
         }
         if ($step->act === 'lines') {
             $text = $this->node->text($step->path) ?? '';
@@ -481,7 +990,7 @@ final class Worker
             $back = array_filter($step->data['was'] ?? [], fn (array $line): bool => ($now[$line[0]] ?? null) === $step->data['set'][$line[0]]);
             $this->node->write($step->path, Properties::change($text, array_column($back, 1, 0)));
 
-            return;
+            return true;
         }
         $gone = $this->change->home("undone/{$step->path}");
         if ($step->act !== 'aside' && $this->node->stat($gone) === null && $this->node->stat($step->path) !== null) {
@@ -494,6 +1003,8 @@ final class Worker
                 $this->node->delete($folder);
             }
         }
+
+        return true;
     }
 
     /** Old files go back to where they were, unless something else is there by now. */

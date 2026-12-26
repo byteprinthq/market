@@ -18,8 +18,17 @@ A page "Market" on every server it knows something for:
   does not let us install is a link to its page.
 - **You see everything before it happens**: what else it needs, what gets replaced, what does not fit. Nothing is ever overwritten unasked.
 - **Installed**: every file in the folders, recognised by its checksum where Modrinth or Hangar knows it. Update one or all, go back to an older version, switch off without deleting, remove.
-- **Modpacks** (`.mrpack`): read first, nothing changed; then you decide about a backup and about mods that are already there. Only what a server needs.
-  Your `server.properties`, player lists and server file stay, and `eula.txt` is never written: that consent is yours.
+- **Every kind on every Minecraft server**: plugins, mods, modpacks, data packs and resource packs can always be looked through. What the software of the
+  server cannot load says so in one sentence, with what it needs.
+- **Modpacks** from Modrinth, and from CurseForge with a key of your own: choose the version, filter by game version and loader, and see which mods are in it.
+  The pack is read first and nothing is changed. Only what a server needs is installed, and what is left out for players only is named.
+- **A pack that needs other software brings it along**, with the extension [Versions](https://github.com/byteprinthq/versions). One summary shows the game version, the loader and its build, Java, the
+  memory and space, and what happens to world, plugins and settings. Then a backup, the software, the files and the first start, watched until the server is up. Old plugins are put aside, never deleted.
+  A world of a newer game version is never opened by an older one: you get a new world and the old one is kept.
+- **Update a pack and keep what you changed**: files you edited, added or removed stay as you left them. Remove a pack with its files, and go back to the software before if you like.
+- Your `server.properties`, player lists and server file stay, and `eula.txt` is never written: that consent is yours.
+- **Data packs for any world** of the server, and a small number in the menu when there are newer versions. Nothing is ever updated by itself.
+- **Remove with or without its settings**. The folder with the settings of a plugin stays unless you choose otherwise.
 - **Undo**: old files wait in the folder `.market` of the server. Every change can be taken back for 14 days, also a whole modpack.
 - **It goes on by itself** in the panel's queue. Close the page, come back, or go on after something was interrupted.
 
@@ -68,9 +77,20 @@ Files already on the server are listed. You can update, switch off or remove the
 
 ![List of installed plugins on the server](art/installed.webp)
 
+### A modpack for a server with other software
+
+The summary says what comes, what is put aside and what the server needs, before anything happens.
+
+![The summary of a modpack that brings its own software](art/pack.webp)
+
+### Which mods are in a pack
+
+![The mods of a modpack in a list](art/inside.webp)
+
 ### Take a change back
 
 Every change is kept for some days and can be undone.
+Folders that a pack put aside whole (plugins, mods, worlds) stay until you delete them; the tab Changes shows how large they are.
 
 ![A change that switched a plugin off, with Undo](art/changes.webp)
 
@@ -106,8 +126,9 @@ Admin, Extensions, Market:
 | How the sources can reach you | empty | An address sent along with every question, which the sources like to have |
 | Eggs | none | Show Market only on servers with these eggs. None: on every server it knows something for |
 | Most files on one server | 0 | 0 is no limit. Modpacks are not counted |
-| Largest file in MB | 100 | |
+| Largest file in MB | 256 | |
 | Days a change can be taken back | 14 | The old files count towards the disk space of the server |
+| Look for newer versions every day | on | Counts them for the number in the menu. Nothing is updated by itself |
 | Blocked projects | none | Links or names. Nobody finds or installs these |
 
 ## Rights
@@ -117,7 +138,7 @@ Admin, Extensions, Market:
 | Look (`ext.market.view`) | read files | The page and what is installed |
 | Install (`ext.market.install`) | create and change files | Install and update |
 | Manage (`ext.market.manage`) | change and delete files | Switch off and remove |
-| Packs (`ext.market.packs`) | create, change and delete files | Modpacks. A backup needs the right for backups |
+| Packs (`ext.market.packs`) | create, change and delete files | Modpacks. A backup needs the right for backups, a change of software the right of Versions to change it, starting and stopping the rights for that |
 
 Opening the page changes nothing. Files nobody has read yet are read when somebody opens it who may install, manage or use packs.
 To take a change back you need the right of the change. Everything is in the activity log of the server.
@@ -134,10 +155,12 @@ A resource pack is not stored on the server. Its address is written into `server
 
 ## What it cannot do
 
-- It does not change the server software. When a modpack needs another one, it says so and links to the extension Versions if you have it.
+- Without the extension Versions it does not change the server software. When a modpack needs another one, it says so and what to do.
+- NeoForge, Forge and Quilt before Minecraft 26.1 need an egg with their installer in your panel, opened for other servers on its page under Versions. Market says when there is none.
+- The memory a pack needs is an estimate by the number of its mods. Makers seldom say it.
 - SpigotMC names no checksums and only rough versions; the page says so. Paid projects are links.
 - CurseForge was built after its documentation and tested with pretended answers only, not with a real key.
-- Modpacks come from Modrinth. Packs of CurseForge are not installed.
+- Files that a maker on CurseForge does not let others hand out are listed with links. You put them there yourself.
 - Settings that a plugin wrote itself are not touched, also not when you take a change back.
 - Thunderstore packages that bring more than plugins have to be installed by hand.
 - The panel's own activity page shows its sentences only in English. For any other language it needs the extension [Languages](https://github.com/byteprinthq/languages); the pages of this extension do not.

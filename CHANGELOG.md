@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.1.0
+
+- Modpacks, mods, plugins, data packs and resource packs can be looked through on every Minecraft server. What the software cannot load is no longer left out: one sentence says what it needs
+- A modpack for other software brings that software along, with the extension Versions: one summary, a backup, the change, the files, and the first start watched until the server is up. One press takes everything back
+- The world goes into the pack as a copy, with its Nether and its End
+- Mods that only players need are left out of a pack also when the pack itself calls them required. One such mod keeps a whole server from starting
+- The page stays when a pack has brought the server to another egg, so that you can always take it back
+- Before a pack is installed you read how long it takes, and an administrator finds the way to a missing egg with one press
+- Taking back a whole pack asks first and says what happens to the world
+- After a change that started the server itself, no restart is asked for any more
+- Under Changes you see the folders that were put aside whole, how large they are, and can delete the ones you no longer want
+- After a change of the software on the page Versions, Market knows the new one at once
+- A world of a newer game version is never opened by an older one. You get a new world and the old one is kept
+- Before a pack is installed, its needs for memory, space and Java are compared with what the server has
+- Update a modpack to a newer version and keep what you changed, added or removed
+- Remove a modpack with the files it added, and go back to the software before if you like
+- Choose the version of a pack, filter packs by game version and loader, sort by followers, and see which mods are in a pack
+- Modpacks from CurseForge with a key of your own. Files whose makers do not let others hand them out are listed with links
+- Plugins for Folia are found on Hangar, and Mohist servers get plugins and mods
+- Data packs for any world of the server
+- When you remove a plugin its settings stay, unless you choose to remove them too
+- A small number in the menu shows how many newer versions there are. The owner can switch the daily look off
+- Test versions of a project can be shown or hidden
+- The largest file is 256 MB unless you set another limit. With 100 MB the best known modpacks were refused, because one of their mods is larger
+- In Arabic, dialogs and choices start from the right
+- Pages of the panel answer sooner on slower computers: the look of our dialogs no longer makes the browser work out the whole page again after every small change, also while no dialog is open
+
 ## 1.0.5
 
 - The page stands at once: what the server is, the filters and the first list come in one answer instead of four that waited for each other
@@ -7,8 +34,6 @@
 - All pictures of a list are asked for in one go, made small once, and from then on given out by the web server without starting the panel
 - The words of the page are part of it and no longer asked for
 - The page is fetched while the pointer rests on its place in the menu, and whoever comes back sees the last list at once
-- The page of a project begins with what the list already said, and the rest is on its way as soon as the pointer rests on its name; while a slow source is still sending the description, the page says so
-- When the panel is away for a moment, the page asks again by itself instead of giving up with an English message
 
 ## 1.0.4
 

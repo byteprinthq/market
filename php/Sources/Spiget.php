@@ -17,7 +17,7 @@ final class Spiget implements Source
 
     public function types(Setup $setup): array
     {
-        return ($setup->about()['store'] ?? '') === 'spigot' ? ['plugin'] : [];
+        return ($setup->about()['store'] ?? '') === 'spigot' || ($setup->about()['game'] === 'minecraft' && in_array('plugin', $setup->types(), true) && ! $setup->can('plugin')) ? ['plugin'] : [];
     }
 
     public function sorts(): array
