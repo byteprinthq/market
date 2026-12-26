@@ -9,7 +9,7 @@ use Pterodactyl\Models\Server;
 /** What the extension Plans allows Market on a server. Without Plans: everything, and the sizes of the settings. */
 final class Limits
 {
-    public const array KINDS = ['plugin', 'mod', 'modpack', 'datapack', 'resourcepack'];
+    public const array KINDS = ['plugin', 'mod', 'modpack', 'datapack', 'resourcepack', 'addon', 'crossplay'];
 
     /** @return list<string> */
     public static function kinds(Server $server): array
@@ -45,6 +45,14 @@ final class Limits
         }
         if (! in_array($source, self::sources($server), true)) {
             throw new Trouble('closed_source', status: 403);
+        }
+    }
+
+    /** Something that comes from no source of a list: add-ons of the person, and crossplay. */
+    public static function kind(Server $server, string $kind): void
+    {
+        if (! in_array($kind, self::kinds($server), true)) {
+            throw new Trouble('closed_kind', status: 403);
         }
     }
 

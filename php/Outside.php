@@ -169,6 +169,10 @@ final class Outside
         if (($parts['scheme'] ?? '') !== 'https' || $host === '' || $port !== 443 || isset($parts['user']) || isset($parts['pass'])) {
             throw new Trouble('address');
         }
+        // Only a plain name or an address: curl and the look-up read signs from other alphabets in different ways.
+        if (! filter_var($host, FILTER_VALIDATE_IP) && ! preg_match('/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/D', $host)) {
+            throw new Trouble('address');
+        }
 
         return [$host, $port, $known ?? self::address($host)];
     }

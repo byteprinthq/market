@@ -14,5 +14,11 @@ return [
         'undo' => 'Modification de Market annulée : :names',
         'setup' => 'Indiqué à Market que ce serveur utilise :software :game',
         'failed' => 'Market n’a pas pu terminer :name : :reason',
+        'crossplay' => 'Crossplay mis en place avec Market : :names',
+        'crossplay-update' => 'Crossplay modifié avec Market : :names',
+        'uncross' => 'Crossplay retiré avec Market',
+        'addons' => 'Add-ons installés avec Market : :names',
+        'addon-set' => 'Add-ons du monde :names modifiés avec Market',
+        'addon-remove' => 'Add-ons supprimés avec Market : :names',
     ],
 ];

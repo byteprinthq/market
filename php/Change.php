@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Market;
 
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -21,7 +22,7 @@ use Pterodactyl\Models\User;
  *
  * @property int $id
  * @property string $uuid
- * @property string $kind install, update, remove, switch or pack
+ * @property string $kind install, update, remove, switch, pack, unpack, crossplay, uncross, addons, addon_set or addon_remove
  * @property string $status
  * @property array<string, mixed> $about
  * @property array{why: string, values: array<string, mixed>}|null $trouble
@@ -91,7 +92,7 @@ final class Change extends Model
      */
     public static function begin(Server $server, ?User $user, string $kind, array $about, array $steps, string $status = 'waiting'): self
     {
-        $change = Cache::lock("market:begin:{$server->id}", 20)->block(5, function () use ($server, $user, $kind, $about, $steps, $status): self {
+        $change = self::alone($server->id, function () use ($server, $user, $kind, $about, $steps, $status): self {
             self::free($server);
             $change = self::query()->create(['uuid' => (string) Str::uuid(), 'server_id' => $server->id, 'user_id' => $user?->id, 'kind' => $kind, 'status' => $status, 'about' => $about]);
             $change->plan($steps);
@@ -101,6 +102,29 @@ final class Change extends Model
         ChangeJob::dispatch($change->id);
 
         return $change;
+    }
+
+    /** Into its next state, only from one of these and only while nothing else is under way. Under the lock of begin(): of two clicks the first one counts. @param list<string> $from */
+    public function turn(string $status, array $from): void
+    {
+        self::alone($this->server_id, function () use ($status, $from): void {
+            self::free($this->server, $this->id);
+            if (self::query()->whereKey($this->id)->whereIn('status', $from)->update(['status' => $status, 'tries' => 0, 'updated_at' => now()]) !== 1) {
+                throw new Trouble('changed', status: 409);
+            }
+        });
+        $this->refresh();
+        ChangeJob::dispatch($this->id);
+    }
+
+    /** Whoever waits longer than a moment for the others hears that somebody is at work. */
+    private static function alone(int $server, \Closure $do): mixed
+    {
+        try {
+            return Cache::lock("market:begin:$server", 20)->block(5, $do);
+        } catch (LockTimeoutException) {
+            throw new Trouble('working', status: 409);
+        }
     }
 
     public static function free(Server $server, ?int $but = null): void
@@ -124,10 +148,24 @@ final class Change extends Model
         });
     }
 
+    /** Does it need the server to be off, and Versions to wait? */
+    public function whole(): bool
+    {
+        return in_array($this->kind, ['pack', 'unpack', 'crossplay', 'uncross'], true) || ($this->about['whole'] ?? false);
+    }
+
     /** The folder on the server for what this change has put aside and what is on its way. */
     public function home(string $inside = ''): string
     {
         return Node::HOME.'/'.$this->uuid.($inside === '' ? '' : "/$inside");
+    }
+
+    /** What a person has sent for this change, on the server. */
+    public function dropSent(): void
+    {
+        if ($this->kind === 'addons') {
+            rescue(fn () => (new Node($this->server))->delete($this->home('in')), report: false);
+        }
     }
 
     /** The pack this change is made of, kept in the panel until it is finished. */
@@ -191,15 +229,15 @@ final class Change extends Model
         $undoing = in_array($this->status, ['undoing', 'undone'], true);
         $stuck = $this->stuck();
         $status = $this->outdated() ? 'reading' : $this->status;
-        $about = array_diff_key($this->about, ['agreed' => 1, 'pack' => 1, 'side' => 1, 'steps' => 1, 'back_by' => 1, 'picture' => 1, 'many' => 1, 'moving' => 1, 'single' => 1]);
+        $about = array_diff_key($this->about, ['agreed' => 1, 'pack' => 1, 'side' => 1, 'steps' => 1, 'back_by' => 1, 'picture' => 1, 'many' => 1, 'moving' => 1, 'single' => 1, 'sent' => 1, 'whole' => 1]);
         if (isset($about['review']) && $status !== 'review') {
             // The lists of names are for the summary only; the history would be heavy with them.
             $about['review'] = array_intersect_key($about['review'], ['byhand' => 1]);
         }
-        $now = in_array($this->status, self::BUSY, true) && in_array($this->kind, ['pack', 'unpack'], true) ? $this->steps()->reorder('place', $undoing ? 'desc' : 'asc')->where('done', $undoing)->value('act') : null;
+        $now = in_array($this->status, self::BUSY, true) && $this->whole() ? $this->steps()->reorder('place', $undoing ? 'desc' : 'asc')->where('done', $undoing)->value('act') : null;
 
         return [
-            'id' => $this->uuid, 'kind' => $this->kind, 'status' => $status, 'about' => $about, 'step' => $now, 'trouble' => $this->trouble,
+            'id' => $this->uuid, 'kind' => $this->kind, 'status' => $status, 'about' => $about, 'step' => $now, 'whole' => $this->whole(), 'trouble' => $this->trouble,
             'done' => $undoing ? max(0, ($this->about['steps'] ?? $count[1]) - $count[0]) : $count[0], 'total' => $undoing ? ($this->about['steps'] ?? $count[1]) : $count[1],
             'undo' => $stuck === null && in_array($this->status, ['done', 'failed'], true), 'stuck' => $stuck, 'person' => $this->user?->username, 'at' => $this->created_at?->toIso8601String(), 'ended' => in_array($this->status, self::BUSY, true) ? null : $this->updated_at?->toIso8601String(),
         ];

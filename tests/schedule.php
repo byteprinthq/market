@@ -57,5 +57,15 @@ $is('a look takes long: it never holds up the other jobs', 1, preg_match("/comma
 DB::statement('drop table market_changes');
 $is('without its table: nothing, and no fault', false, Market\Change::waits());
 
+// The daily look for newer versions: not for a panel where nothing was installed and no crossplay is set up.
+Pterodactyl\Facades\Extensions::swap(new class { public function settings(string $id): object { return new class { public function get(string $key, mixed $or = null): mixed { return $or; } }; } });
+$is('without the tables: no look', false, Market\LookCommand::wanted());
+DB::statement('create table market_files (id integer primary key, server_id int, origin text)');
+DB::statement('create table market_crossplay (id integer primary key, server_id int)');
+DB::table('market_files')->insert(['server_id' => 1, 'origin' => null]);
+$is('nothing set up: no look', false, Market\LookCommand::wanted());
+DB::table('market_crossplay')->insert(['server_id' => 1]);
+$is('crossplay alone is enough', true, Market\LookCommand::wanted());
+
 echo "$asked asked, $wrong wrong\n";
 exit($wrong ? 1 : 0);

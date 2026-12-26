@@ -19,4 +19,6 @@ return [
     'size' => 'Largest file to install',
     'size_help' => 'No single file above this is installed. 0: only the setting of Market counts.',
     'closing.stays' => 'What is installed stays and keeps working. Changes under way are finished.',
+    'kinds.addon' => 'Add-ons for Bedrock',
+    'kinds.crossplay' => 'Crossplay with Bedrock',
 ];

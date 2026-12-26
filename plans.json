@@ -3,6 +3,7 @@
   "games": [
     "minecraft-java",
     "minecraft-proxy",
+    "minecraft-bedrock",
     "rust",
     "valheim"
   ],
@@ -15,14 +16,18 @@
         "mod",
         "modpack",
         "datapack",
-        "resourcepack"
+        "resourcepack",
+        "addon",
+        "crossplay"
       ],
       "default": [
         "plugin",
         "mod",
         "modpack",
         "datapack",
-        "resourcepack"
+        "resourcepack",
+        "addon",
+        "crossplay"
       ]
     },
     "sources": {

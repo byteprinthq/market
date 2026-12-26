@@ -1,7 +1,9 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Market\AddonController;
 use Market\BrowseController;
+use Market\CrossplayController;
 use Market\ManageController;
 
 // /api/client/servers/{server}/extensions/market. The panel lets every person of a server through: each action checks its own rights (Guard).
@@ -34,6 +36,18 @@ Route::delete('/packs/{change}', [ManageController::class, 'dropPack'])->whereUu
 
 Route::get('/kept', [ManageController::class, 'kept']);
 Route::delete('/kept', [ManageController::class, 'deleteKept']);
+
+Route::get('/crossplay', [CrossplayController::class, 'show']);
+Route::post('/crossplay', [CrossplayController::class, 'set']);
+Route::post('/crossplay/off', [CrossplayController::class, 'off']);
+Route::post('/crossplay/check', [CrossplayController::class, 'check'])->middleware('throttle:20,1,market-crossplay');
+
+Route::get('/addons', [AddonController::class, 'show']);
+Route::post('/addons/upload', [AddonController::class, 'upload'])->middleware('throttle:20,1,market-addons');
+Route::post('/addons', [AddonController::class, 'read']);
+Route::put('/addons', [AddonController::class, 'set']);
+Route::post('/addons/remove', [AddonController::class, 'remove']);
+Route::post('/addons/{change}', [AddonController::class, 'start'])->whereUuid('change');
 
 Route::get('/changes', [BrowseController::class, 'changes']);
 Route::get('/changes/{change}', [BrowseController::class, 'change'])->whereUuid('change');

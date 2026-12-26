@@ -19,4 +19,6 @@ return [
     'size' => 'Archivo más grande para instalar',
     'size_help' => 'No se instala ningún archivo mayor. 0: solo cuenta el ajuste de Market.',
     'closing.stays' => 'Lo instalado se queda y sigue funcionando. Los cambios en curso se terminan.',
+    'kinds.addon' => 'Add-ons para Bedrock',
+    'kinds.crossplay' => 'Juego cruzado con Bedrock',
 ];

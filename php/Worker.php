@@ -6,9 +6,11 @@ namespace Market;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Pterodactyl\Facades\Activity;
 use Pterodactyl\Contracts\Backups\InitiatesBackups;
 use Pterodactyl\Exceptions\Service\Backup\TooManyBackupsException;
+use Pterodactyl\Models\Allocation;
 use Pterodactyl\Models\Backup;
 use Pterodactyl\Models\User;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -25,7 +27,7 @@ use Versions\Versions;
 final class Worker
 {
     /** Where the node may fetch by itself: well known places, and only files whose checksum is known. Everything else goes through the panel. */
-    private const array DIRECT = ['cdn.modrinth.com', 'hangarcdn.papermc.io', ...Pack::HOSTS, ...Pack::CURSE];
+    private const array DIRECT = ['cdn.modrinth.com', 'hangarcdn.papermc.io', 'download.geysermc.org', ...Pack::HOSTS, ...Pack::CURSE];
 
     /** Seconds after which no new step is begun. */
     private const int SPAN = 25;
@@ -40,14 +42,16 @@ final class Worker
     /** Seconds until a server that does not stop, or does not come up, is given up. Large packs need many minutes for their first start. */
     private const int STOP = 180;
 
+    /** Seconds after which a server that was still loading is told to stop once more. */
+    private const int AGAIN = 30;
+
     private const int PATIENCE = 45;
 
     private const int BACKUP = 900;
 
     private const int START = 1500;
 
-    /** Kinds that move the whole server: they stop it, and it runs again afterwards if it did before. */
-    private const array WHOLE = ['pack', 'unpack'];
+    private const int ANSWER = 120;
 
     /** So often one step may be begun when the worker dies in it: once more, because the panel may only have been restarted. Reading a pack is not begun again by itself. */
     private const int BEGINS = 2;
@@ -131,6 +135,9 @@ final class Worker
     /** Seconds until the next run, 0 for at once, null when it is finished. */
     private function forward(): ?int
     {
+        if ($this->change->kind === 'addons' && ! $this->change->steps()->exists()) {
+            $this->change->plan((new Addons($this->change->server, $this->node))->steps(AddonPack::open($this->sent(), $this->change->about['title'])->packs(), $this->change->about['agreed']));
+        }
         if ($this->change->kind === 'pack' && ! $this->change->steps()->exists()) {
             $this->change->plan($this->pack()->steps($this->change, Setup::of($this->change->server, $this->node), $this->node, $this->change->about['agreed']));
         }
@@ -171,7 +178,7 @@ final class Worker
     private function back(): ?int
     {
         $this->hold(true);
-        if (in_array($this->change->kind, self::WHOLE, true) && ! $this->offline()) {
+        if ($this->change->whole() && ! $this->offline()) {
             return 3;
         }
         if (! $this->settleHalf()) {
@@ -214,6 +221,7 @@ final class Worker
         }
         @unlink($this->change->pack());
         @unlink($this->change->side());
+        $this->change->dropSent();
         Setup::forget($this->change->server);
         $this->hold(false);
         if ($this->change->kind === 'unpack') {
@@ -245,6 +253,14 @@ final class Worker
             'software' => $this->software($step),
             'book' => $this->book(),
             'start' => $this->start($step),
+            'port' => $this->port($step),
+            'home' => $this->homeOf($step),
+            'yaml' => $this->yaml($step),
+            'cross' => $this->cross($step),
+            'ask' => $this->asks($step),
+            'addon' => $this->addon($step),
+            'stack' => $this->stack($step),
+            'level' => $this->level($step),
             default => throw new Trouble('unknown'),
         };
     }
@@ -274,7 +290,7 @@ final class Worker
 
     private function hold(bool $on): void
     {
-        if (! in_array($this->change->kind, self::WHOLE, true) || Versioned::there() !== 'yes') {
+        if (! $this->change->whole() || Versioned::there() !== 'yes') {
             return;
         }
         $on ? Versions::hold($this->change->server, Move::BY, 30) : Versions::release($this->change->server, Move::BY);
@@ -295,18 +311,22 @@ final class Worker
 
             return true;
         }
-        [$since, $loading] = Cache::get($asked) ?? [null, false];
+        [$since, $loading, $last] = (Cache::get($asked) ?? [null, false]) + [2 => 0];
         if ($since !== null && $uptime > 0 && time() - $uptime > $since + 5) {
-            [$since, $loading] = [null, false]; // it was asked before, but has been started anew since then
+            [$since, $loading, $last] = [null, false, 0]; // it was asked before, but has been started anew since then
         }
         if ($since === null) {
             $this->node->power('stop');
-            Cache::put($asked, [time(), $state === 'starting'], 3600);
+            Cache::put($asked, [time(), $state === 'starting', time()], 3600);
         } elseif ($loading && time() - $since > self::PATIENCE && $this->neverUp()) {
             $this->node->power('kill');
         } elseif (time() - $since > self::STOP) {
             Cache::forget($asked);
             throw new Trouble('stop');
+        } elseif ($loading && time() - $last > self::AGAIN) {
+            // A game that is still loading answers "stop" with an error and goes on: it is told again until it hears.
+            $this->node->power('stop');
+            Cache::put($asked, [$since, true, time()], 3600);
         }
 
         return false;
@@ -408,18 +428,20 @@ final class Worker
         return true;
     }
 
-    /** Watched until the server is really up. A machine that starts it again after a crash is not taken for a start that worked. */
     /** How many reports of a crash lie on the server. */
     private function reports(): int
     {
         return count((new Node($this->change->server))->folder('crash-reports'));
     }
 
+    /** Watched until the server is really up. A machine that starts it again after a crash is not taken for a start that worked. */
     private function start(Step $step): bool
     {
         $now = $this->node->status();
         if (! isset($step->data['sent'])) {
-            if (! (new Move($this->change->server, $this->change->user ?? new User, Setup::of($this->change->server, $this->node), $this->node))->eula()) {
+            $setup = Setup::of($this->change->server, $this->node);
+            // Proxies do not ask for it, and Bedrock Dedicated Server asks where it is downloaded.
+            if ($setup->about()['game'] === 'minecraft' && ! (new Move($this->change->server, $this->change->user ?? new User, $setup, $this->node))->eula()) {
                 // The yes to Mojang's licence belongs to a person. The panel asks for it in the console.
                 $this->change->update(['about' => ['note' => 'eula'] + $this->change->about]);
 
@@ -434,7 +456,8 @@ final class Worker
             return false;
         }
         $since = time() - $step->data['sent'];
-        if ($now['state'] === 'running') {
+        // An egg whose line for "up" does not fit its software never says running. A port that answers as Bedrock says it as well.
+        if ($now['state'] === 'running' || $now['state'] === 'starting' && $since > 10 && $this->change->kind === 'crossplay' && (Crossplay::of($this->change->server)?->check($this->change->server)['ok'] ?? false)) {
             $step->note(['ran' => true]);
 
             return true;
@@ -562,14 +585,14 @@ final class Worker
                 }
                 $there = $this->node->stat($this->incoming($step));
                 if ($there !== null && ($step->data['size'] === 0 || $there['size'] === $step->data['size'])) {
-                    $sums = $this->node->fetch($this->incoming($step), $temp, Limits::bytes($this->change->server), $this->left());
+                    $sums = $this->node->fetch($this->incoming($step), $temp, $this->most($step), $this->left());
                 } else {
                     $this->node->delete($this->incoming($step));
                     $step->note(['pull' => false]);
                 }
             }
             if ($sums === null) {
-                $sums = Outside::save($step->data['url'], $temp, Limits::bytes($this->change->server), $this->left(), ['Accept' => '*/*'], match ($step->data['pack'] ?? false) { false => null, 'curseforge' => Pack::CURSE, default => Pack::HOSTS });
+                $sums = Outside::save($step->data['url'], $temp, $this->most($step), $this->left(), ['Accept' => '*/*'], match ($step->data['pack'] ?? false) { false => null, 'curseforge' => Pack::CURSE, default => Pack::HOSTS });
                 $this->check($step, $sums);
                 $this->look($step, $temp);
                 $this->node->send($temp, $this->incoming($step), $this->left());
@@ -582,6 +605,12 @@ final class Worker
         }
 
         return $this->place($step, $this->incoming($step), $step->data['ready'], $step->data['self']);
+    }
+
+    /** What comes with crossplay is chosen by us, not by a person: the plan's largest file is not meant for it. */
+    private function most(Step $step): int
+    {
+        return ($step->data['free'] ?? false) ? 128 * 1024 * 1024 : Limits::bytes($this->change->server);
     }
 
     /** @param array<string, int|string> $sums */
@@ -815,7 +844,8 @@ final class Worker
 
     private function read(): ?int
     {
-        $this->fetchPack();
+        $addons = $this->change->kind === 'addons';
+        $addons ? $this->sent() : $this->fetchPack();
         if (! $this->late() && isset($this->change->about['side'])) {
             $this->fetch($this->change->side(), $this->change->about['side']);
         }
@@ -825,6 +855,12 @@ final class Worker
             return 0;
         }
         $server = $this->change->server;
+        if ($addons) {
+            $review = ['contents' => [], 'packs' => (new Addons($server, $this->node))->compare(AddonPack::open($this->sent(), $this->change->about['title'])->packs())];
+            $this->change->update(['status' => 'review', 'tries' => 0, 'about' => ['review' => $review] + $this->change->about]);
+
+            return null;
+        }
         $review = $this->pack()->review($this->change, Setup::of($server, $this->node), $this->node);
         $this->change->update(['status' => 'review', 'tries' => 0, 'about' => array_merge($this->change->about, ['review' => $review])]);
 
@@ -908,11 +944,11 @@ final class Worker
         if ($step->act === 'software') {
             return $this->settleSoftware($step);
         }
-        if (in_array($step->act, ['stop', 'backup', 'book', 'start'], true)) {
+        if (in_array($step->act, ['stop', 'backup', 'book', 'start', 'ask'], true)) {
             return true;
         }
         $placed = isset($step->data['ready']) && $this->node->stat($this->incoming($step)) === null && $this->node->stat($step->path) !== null;
-        if ($placed || in_array($step->act, ['rename', 'lines'], true)) {
+        if ($placed || in_array($step->act, ['rename', 'lines', 'port', 'home', 'yaml', 'cross', 'stack', 'level'], true)) {
             $this->takeBack($step);
         } elseif (isset($step->data['was'])) {
             $this->restore($step);
@@ -989,7 +1025,15 @@ final class Worker
 
             return true;
         }
-        if (in_array($step->act, ['stop', 'backup'], true)) {
+        if (in_array($step->act, ['stop', 'backup', 'ask'], true)) {
+            return true;
+        }
+        if (in_array($step->act, ['port', 'home', 'yaml', 'cross', 'stack', 'level'], true)) {
+            match ($step->act) {
+                'port' => $this->portBack($step), 'home' => $this->homeBack($step), 'yaml' => $this->yamlBack($step),
+                'cross' => $this->crossBack($step), 'stack' => $this->stackBack($step), default => $this->levelBack($step),
+            };
+
             return true;
         }
         if ($step->act === 'rename') {
@@ -1042,6 +1086,264 @@ final class Worker
                 $there = $this->node->stat($path);
                 Known::keep($this->change->server_id, $path, ['size' => $there['size'] ?? 0, 'modified' => $there['modified'] ?? ''] + $row);
             }
+        }
+    }
+
+    /** The second port: one the server has, or a new one. The number is written down together with the port itself. */
+    private function port(Step $step): bool
+    {
+        $server = $this->change->server;
+        if ($step->data['off'] ?? false) {
+            DB::transaction(function () use ($step, $server): void {
+                $port = Allocation::query()->where('server_id', $server->id)->find($step->data['id']);
+                $step->note(['note' => $port?->notes, 'gone' => $port !== null && Port::release($server, $port->id)]);
+            });
+
+            return true;
+        }
+        if (isset($step->data['port'])) {
+            return true;
+        }
+        DB::transaction(function () use ($step, $server): void {
+            $port = $step->data['id'] === null ? Port::get($server, 'Bedrock') : (Port::own($server)->get($step->data['id']) ?? throw new Trouble('port_gone'));
+            $step->note(['port' => $port->port, 'got' => $port->id, 'own' => $step->data['id'] === null || $step->data['own'], 'fresh' => $step->data['id'] === null]);
+        });
+
+        return true;
+    }
+
+    private function portBack(Step $step): void
+    {
+        if ($step->data['off'] ?? false) {
+            try {
+                ($step->data['gone'] ?? false) && Port::again($this->change->server, $step->data['id'], $step->data['note'] ?? null);
+            } catch (Trouble) {
+                // Somebody else has it by now, or the server may not have that many. That is no reason to keep everything else from coming back.
+                $this->change->update(['about' => ['note' => 'port'] + $this->change->about]);
+            }
+        } elseif ($step->data['fresh'] ?? false) {
+            Port::release($this->change->server, $step->data['got']);
+            $step->update(['data' => array_diff_key($step->data, ['port' => 1, 'got' => 1, 'fresh' => 1])]);
+        }
+    }
+
+    /** A folder the new files will make by themselves: was it there before? */
+    private function homeOf(Step $step): bool
+    {
+        isset($step->data['fresh']) || $step->note(['fresh' => $this->node->stat($step->path) === null]);
+
+        return true;
+    }
+
+    private function homeBack(Step $step): void
+    {
+        if (($step->data['fresh'] ?? false) && $this->node->stat($step->path) !== null) {
+            $gone = $this->change->home("undone/{$step->path}");
+            $this->node->move($step->path, $this->node->stat($gone) === null ? $gone : "$gone.".time());
+        }
+    }
+
+    private function yaml(Step $step): bool
+    {
+        $text = $this->node->text($step->path) ?? '';
+        if (Nested::read($text) === null || ($text === '' && $this->node->stat($step->path) !== null && $this->node->stat($step->path)['size'] > 0)) {
+            throw new Trouble('config');
+        }
+        $back = $step->data['back'] ?? null;
+        // What somebody has changed since then is theirs and stays. Begun once more after a stop, it is the same lines as the first time.
+        [$ours, $begun] = [$step->data['ours'] ?? [], $step->data['was'] ?? null];
+        $back = $back === null ? null : array_filter($back, fn (string $path): bool => $begun !== null ? array_key_exists(self::carried($text, $path), $begun)
+            : ! array_key_exists($path, $ours) || Nested::value($text, self::carried($text, $path)) === $ours[$path], ARRAY_FILTER_USE_KEY);
+        $back = $back === null ? null : array_combine(array_map(fn (string $path): string => self::carried($text, $path), array_keys($back)), $back);
+        $set = $step->data['set'] ?? [];
+        if (isset($set['bedrock.port'])) {
+            $port = Allocation::query()->findOrFail($this->change->steps()->where('act', 'port')->get()->firstOrFail(fn (Step $one): bool => isset($one->data['port']))->data['got']);
+            $set['bedrock.port'] = $port->port;
+            $set['bedrock.signaling.advertise-addresses'] = Port::told($port);
+        }
+        $paths = array_keys($back ?? $set);
+        if (! isset($step->data['was'])) {
+            $step->note(['was' => array_combine($paths, array_map(fn (string $path): ?string => Nested::raw($text, $path), $paths))]);
+        }
+        foreach ($back ?? [] as $path => $raw) {
+            $text = Nested::back($text, $path, $raw);
+        }
+        if ($back !== null && Nested::read($text) === null) {
+            return true; // rather our lines in it than a file nobody can read
+        }
+        $text = $back === null ? Nested::change($text, $set) : $text;
+        $step->note(['now' => array_combine($paths, array_map(fn (string $path): mixed => Nested::value($text, $path), $paths))]);
+        $this->node->write($step->path, $text);
+
+        return true;
+    }
+
+    /** Newer Geyser calls the way to the Java side "java" and carries what stood under "remote" over by itself. */
+    private static function carried(string $text, string $path): string
+    {
+        return str_starts_with($path, 'remote.') && Nested::value($text, 'java') !== null ? 'java.'.substr($path, 7) : $path;
+    }
+
+    /** What somebody has changed since then is theirs and stays. */
+    private function yamlBack(Step $step): void
+    {
+        $text = $this->node->text($step->path);
+        if ($text === null || ! isset($step->data['was'], $step->data['now'])) {
+            return;
+        }
+        foreach ($step->data['was'] as $path => $raw) {
+            $here = self::carried($text, $path);
+            if (Nested::value($text, $here) === $step->data['now'][$path]) {
+                $text = Nested::back($text, $here, $raw);
+            }
+        }
+        if (Nested::read($text) !== null) {
+            $this->node->write($step->path, $text);
+        }
+    }
+
+    /** What is there now is written down, so that exactly this can be taken off again. */
+    private function cross(Step $step): bool
+    {
+        $id = $this->change->server_id;
+        $row = Crossplay::query()->where('server_id', $id)->first();
+        array_key_exists('was', $step->data) || $step->note(['was' => $row?->about]);
+        if ($step->data['off'] ?? false) {
+            $row?->delete();
+            Look::cross($this->change->server, 0);
+
+            return true;
+        }
+        $steps = $this->change->steps()->whereIn('act', ['port', 'home', 'yaml'])->get();
+        $port = $steps->firstOrFail(fn (Step $one): bool => $one->act === 'port' && isset($one->data['port']))->data;
+        $yaml = $steps->firstOrFail(fn (Step $one): bool => $one->act === 'yaml');
+        $files = [];
+        foreach ($step->data['about']['files'] as $role => $file) {
+            $files[$role] = $file + ['size' => $this->node->stat($file['path'])['size'] ?? 0];
+        }
+        $before = $step->data['was'];
+        Crossplay::query()->updateOrCreate(['server_id' => $id], ['about' => [
+            'platform' => $step->data['about']['platform'], 'files' => $files, 'port' => ['id' => $port['got'], 'number' => $port['port'], 'own' => $port['own']],
+            'folders' => array_values(array_unique([...($before['folders'] ?? []), ...$steps->filter(fn (Step $one): bool => $one->act === 'home' && $one->data['fresh'])->pluck('path')->all()])),
+            // The first time counts: later on our own lines are what was there before.
+            'config' => ['path' => $yaml->path, 'was' => ($before['config']['was'] ?? []) + $yaml->data['was'], 'now' => $yaml->data['now'] + ($before['config']['now'] ?? [])], 'check' => null,
+        ]]);
+        Look::cross($this->change->server, 0);
+
+        return true;
+    }
+
+    private function crossBack(Step $step): void
+    {
+        if (! array_key_exists('was', $step->data)) {
+            return;
+        }
+        $was = $step->data['was'];
+        $rows = Crossplay::query()->where('server_id', $this->change->server_id);
+        $was === null ? $rows->delete() : $rows->updateOrCreate(['server_id' => $this->change->server_id], ['about' => ['check' => null] + $was]);
+        $step->update(['data' => array_diff_key($step->data, ['was' => 1])]);
+    }
+
+    /** Does the port answer as Bedrock? Geyser needs a while after the server is up. A port that stays silent is said, and takes nothing back. */
+    private function asks(Step $step): bool
+    {
+        $row = Crossplay::of($this->change->server);
+        if ($row === null || isset($this->change->about['note']) && $this->change->about['note'] === 'eula') {
+            return true;
+        }
+        isset($step->data['since']) || $step->note(['since' => time()]);
+        $check = $row->check($this->change->server);
+        if (! $check['ok'] && time() - $step->data['since'] < self::ANSWER) {
+            return false;
+        }
+        $check['ok'] || $this->change->update(['about' => ['note' => 'silent'] + $this->change->about]);
+
+        return true;
+    }
+
+    /** The archive a person has sent, fetched from the node once more when the panel has lost its copy. */
+    private function sent(): string
+    {
+        $path = $this->change->pack();
+        if (! is_file($path)) {
+            [$folder, $name] = [$this->change->home('in'), $this->change->about['sent']['name']];
+            if ($this->node->stat($folder) === null && $this->node->stat($this->change->about['sent']['folder']) !== null) {
+                $this->node->move($this->change->about['sent']['folder'], $folder);
+            }
+            if ($this->node->stat("$folder/$name") === null) {
+                throw new Trouble('missing', ['name' => $name]);
+            }
+            $this->node->fetch("$folder/$name", "$path.part", Limits::bytes($this->change->server), $this->left());
+            rename("$path.part", $path);
+        }
+
+        return $path;
+    }
+
+    /** One pack: a clean zip of the files we let through goes to the node, never the archive somebody sent. */
+    private function addon(Step $step): bool
+    {
+        if (! isset($step->data['ready'])) {
+            $temp = (string) tempnam(sys_get_temp_dir(), Shelf::TEMP);
+            $zip = $this->incoming($step).'.zip';
+            try {
+                AddonPack::open($this->sent(), $this->change->about['title'])->gather($step->data['key'], $this->incoming($step), $temp);
+                $this->node->send($temp, $zip, $this->left());
+                $this->node->unpack($zip, $this->left());
+                $this->node->delete($zip);
+                if ($this->node->stat($this->incoming($step).'/manifest.json') === null) {
+                    throw new Trouble('missing', ['name' => 'manifest.json']);
+                }
+                $step->note(['ready' => true]);
+            } finally {
+                @unlink($temp);
+            }
+        }
+
+        return $this->place($step, $this->incoming($step), null, null);
+    }
+
+    /** Which packs a world loads, and in which order. */
+    private function stack(Step $step): bool
+    {
+        $there = $this->node->stat($step->path);
+        $text = $this->node->text($step->path);
+        if ($there !== null && $text === null) {
+            throw new Trouble('large', ['name' => basename($step->path)]);
+        }
+        isset($step->data['now']) || $step->note(['was' => $text, 'now' => $step->data['set']]);
+        $this->node->write($step->path, $step->data['set']);
+
+        return true;
+    }
+
+    private function stackBack(Step $step): void
+    {
+        if (! isset($step->data['now']) || $this->node->text($step->path) !== $step->data['now']) {
+            return;
+        }
+        $step->data['was'] === null ? $this->node->delete($step->path) : $this->node->write($step->path, $step->data['was']);
+        $step->update(['data' => array_diff_key($step->data, ['was' => 1, 'now' => 1])]);
+    }
+
+    /** Beta APIs are an experiment of the world. The server writes this file while it runs, so it has to be off. */
+    private function level(Step $step): bool
+    {
+        if (! $this->offline()) {
+            return false;
+        }
+        $data = $this->node->text($step->path, 4 * 1024 * 1024) ?? throw new Trouble('missing', ['name' => 'level.dat']);
+        isset($step->data['was']) || $step->note(['was' => array_map(fn (string $name): ?int => Level::experiments($data)[$name] ?? null, array_combine($names = array_keys($step->data['set']), $names))]);
+        $this->node->write($step->path, Level::with($data, $step->data['set']));
+
+        return true;
+    }
+
+    private function levelBack(Step $step): void
+    {
+        $data = isset($step->data['was']) ? $this->node->text($step->path, 4 * 1024 * 1024) : null;
+        if ($data !== null) {
+            $this->node->write($step->path, Level::with($data, $step->data['was']));
         }
     }
 }

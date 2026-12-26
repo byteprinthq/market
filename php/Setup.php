@@ -38,6 +38,7 @@ final readonly class Setup
         'mohist' => ['label' => 'Mohist', 'game' => 'minecraft', 'types' => ['plugin', 'mod', 'datapack', 'resourcepack'], 'folder' => 'plugins', 'mods' => 'mods', 'loaders' => ['paper', 'spigot', 'bukkit'], 'modloaders' => ['forge'], 'store' => 'spigot'],
         'vanilla' => ['label' => 'Vanilla', 'game' => 'minecraft', 'types' => ['datapack', 'resourcepack'], 'folder' => null, 'loaders' => []],
         'rust' => ['label' => 'Rust', 'game' => 'rust', 'types' => ['plugin'], 'folder' => 'oxide/plugins', 'loaders' => []],
+        'bedrock' => ['label' => 'Bedrock Dedicated Server', 'game' => 'bedrock', 'types' => ['addon'], 'folder' => null, 'loaders' => []],
         'valheim' => ['label' => 'Valheim', 'game' => 'valheim', 'types' => ['mod'], 'folder' => 'BepInEx/plugins', 'loaders' => []],
     ];
 
@@ -116,7 +117,7 @@ final readonly class Setup
         }
         $about = strtolower($server->egg->name.' '.$server->startup);
 
-        return in_array('eula', $server->egg->features ?? [], true) || preg_match('/minecraft|\.jar|velocity|bungee|rust(?!desk)|valheim|forge|fabric|quilt|server_jarfile/', $about) === 1 || self::led($server);
+        return in_array('eula', $server->egg->features ?? [], true) || preg_match('/minecraft|\.jar|velocity|bungee|rust(?!desk)|valheim|forge|fabric|quilt|server_jarfile|bedrock[ _-]?(dedicated|server)|vanilla[ _-]bedrock/', $about) === 1 || self::led($server);
     }
 
     /** A pack may have brought the server to another egg. Whoever installed it must be able to take it back here. */
@@ -151,6 +152,8 @@ final readonly class Setup
 
         if ($has('RustDedicated', 'RustDedicated_Data')) {
             [$software, $why] = ['rust', ['files']];
+        } elseif ($has('bedrock_server')) {
+            [$software, $why] = ['bedrock', ['files']];
         } elseif ($has('valheim_server.x86_64', 'valheim_server_Data')) {
             [$software, $why] = ['valheim', ['files']];
         }
@@ -203,12 +206,12 @@ final readonly class Setup
             $software = ($has('versions') && ! $has('mods', 'plugins')) ? 'vanilla' : null;
             $why = $software === null ? [] : ['files'];
         }
-        if ($game === null && in_array(self::SOFTWARE[$software]['game'] ?? 'minecraft', ['minecraft'], true)) {
-            [$game, $from] = self::version($server, $node, $software, $jars);
+        if ($game === null && in_array(self::SOFTWARE[$software]['game'] ?? 'minecraft', ['minecraft', 'bedrock'], true)) {
+            [$game, $from] = $software === 'bedrock' ? self::bedrock($server, $node) : self::version($server, $node, $software, $jars);
             $why = array_values(array_unique([...$why, ...($from === null ? [] : [$from])]));
         }
 
-        return ['software' => $software, 'game' => $game, 'world' => self::world($node), 'why' => $why,
+        return ['software' => $software, 'game' => $game, 'world' => self::world($node, $software === 'bedrock' ? 'Bedrock level' : 'world'), 'why' => $why,
             'plugins' => $software === 'rust' && ($node->stat('carbon')['folder'] ?? false) && ! isset($root['oxide']) ? 'carbon/plugins' : ''];
     }
 
@@ -228,6 +231,9 @@ final readonly class Setup
         if (($now['state'] ?? null) !== 'known' || ! isset(self::SOFTWARE[$software])) {
             return null;
         }
+        if ($software === 'bedrock') {
+            return ['software' => $software, 'game' => self::three((string) $now['version'])];
+        }
         // The number of a proxy is its own, not the one of a game.
         $game = self::SOFTWARE[$software]['game'] === 'minecraft' && preg_match(self::VERSION, (string) $now['version']) ? (string) $now['version'] : null;
 
@@ -244,7 +250,7 @@ final readonly class Setup
 
     public static function named(string $text): ?string
     {
-        foreach (['purpur', 'folia', 'velocity', 'waterfall', 'bungee' => 'bungeecord', 'mohist', 'neoforge', 'forge', 'quilt', 'fabric', 'sponge', 'paper', 'spigot', 'craftbukkit' => 'bukkit', 'vanilla', 'rustdedicated' => 'rust', 'valheim'] as $word => $software) {
+        foreach (['purpur', 'folia', 'velocity', 'waterfall', 'bungee' => 'bungeecord', 'mohist', 'neoforge', 'forge', 'quilt', 'fabric', 'sponge', 'paper', 'spigot', 'craftbukkit' => 'bukkit', '(?:bedrock[ _-]?(?:dedicated|server)|vanilla[ _-]bedrock)' => 'bedrock', 'vanilla', 'rustdedicated' => 'rust', 'valheim'] as $word => $software) {
             if (preg_match('/(?<![a-z])'.(is_int($word) ? $software : $word).'/i', $text)) {
                 return $software;
             }
@@ -293,6 +299,28 @@ final readonly class Setup
         return [null, null];
     }
 
+    /** The world says which version has opened it last; the egg only which one was wished for. @return array{?string, ?string} */
+    private static function bedrock(Server $server, Node $node): array
+    {
+        $said = self::three(Level::version($node->text('worlds/'.self::world($node, 'Bedrock level').'/level.dat', 4 * 1024 * 1024) ?? '') ?? '');
+        if ($said !== null) {
+            return [$said, 'world'];
+        }
+        foreach ($server->variables as $variable) {
+            if ($variable->env_variable === 'BEDROCK_VERSION' && ($said = self::three((string) ($variable->server_value ?? $variable->default_value ?? ''))) !== null) {
+                return [$said, 'egg'];
+            }
+        }
+
+        return [null, null];
+    }
+
+    /** People and packs say 1.26.71; the fourth number only counts the builds. */
+    private static function three(string $version): ?string
+    {
+        return preg_match('/^(\d{1,2}\.\d{1,2}\.\d{1,3})(\.\d+)?$/D', $version, $part) ? $part[1] : null;
+    }
+
     /** 21.1.77 is made for 1.21.1, 21.0.5 for 1.21, and since the year numbers 26.1.2.8 for 26.1.2. */
     public static function neoforge(string $version): ?string
     {
@@ -304,11 +332,11 @@ final readonly class Setup
         return preg_replace('/\.0$/', '', $game);
     }
 
-    private static function world(Node $node): string
+    private static function world(Node $node, string $usual): string
     {
         $name = Properties::read($node->text('server.properties') ?? '')['level-name'] ?? '';
 
-        return Names::isPath($name) ? $name : 'world';
+        return Names::isPath($name) ? $name : $usual;
     }
 
     /** @return array<string, mixed> */

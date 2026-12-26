@@ -69,7 +69,7 @@ is('another kind than there is', 'plugin', ask($admin, $server, 'GET', '/', ['ty
 // What is installed is read anew each time and only of this server
 Known::keep($server->id, 'plugins/a.jar', ['size' => 1, 'modified' => 'x', 'sha1' => str_repeat('1', 40), 'origin' => ['source' => 'modrinth', 'project' => 'AAAA', 'number' => '9.9']]);
 is('installed at once', '9.9', ask($admin, $server, 'GET', '/', $place)[1]['first']['found']['hits'][0]['here']);
-$other = Pterodactyl\Models\Server::query()->where('name', 'Survival')->first();
+$other = Pterodactyl\Models\Server::query()->where('name', 'Survival')->first() ?? Pterodactyl\Models\Server::query()->whereKeyNot($server->id)->firstOrFail();
 $chosen = Pterodactyl\Facades\Extensions::settings('market')->forServer($other)->get('setup', []);
 $found = ask($admin, $other, 'GET', '/', $place)[1]['first']['found'] ?? null;
 is('not on another server', null, $found['hits'][0]['here'] ?? null);

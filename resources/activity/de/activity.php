@@ -14,5 +14,11 @@ return [
         'undo' => 'Änderung von Market zurückgenommen: :names',
         'setup' => 'Market gesagt, dass dieser Server mit :software :game läuft',
         'failed' => 'Market konnte :name nicht abschließen: :reason',
+        'crossplay' => 'Crossplay mit Market eingerichtet: :names',
+        'crossplay-update' => 'Crossplay mit Market geändert: :names',
+        'uncross' => 'Crossplay mit Market entfernt',
+        'addons' => 'Add-ons mit Market installiert: :names',
+        'addon-set' => 'Add-ons der Welt :names mit Market geändert',
+        'addon-remove' => 'Add-ons mit Market entfernt: :names',
     ],
 ];

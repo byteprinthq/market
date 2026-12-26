@@ -19,4 +19,6 @@ return [
     'size' => 'Größte Datei zum Installieren',
     'size_help' => 'Keine Datei darüber wird installiert. 0: Nur die Einstellung von Market gilt.',
     'closing.stays' => 'Installiertes bleibt und funktioniert weiter. Laufende Änderungen werden beendet.',
+    'kinds.addon' => 'Add-ons für Bedrock',
+    'kinds.crossplay' => 'Crossplay mit Bedrock',
 ];

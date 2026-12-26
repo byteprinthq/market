@@ -14,5 +14,11 @@ return [
         'undo' => 'Took back a change of Market: :names',
         'setup' => 'Told Market that this server runs :software :game',
         'failed' => 'Market could not finish :name: :reason',
+        'crossplay' => 'Set up crossplay with Market: :names',
+        'crossplay-update' => 'Changed crossplay with Market: :names',
+        'uncross' => 'Took off crossplay with Market',
+        'addons' => 'Installed add-ons with Market: :names',
+        'addon-set' => 'Changed the add-ons of the world :names with Market',
+        'addon-remove' => 'Removed add-ons with Market: :names',
     ],
 ];

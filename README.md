@@ -29,8 +29,33 @@ A page "Market" on every server it knows something for:
 - Your `server.properties`, player lists and server file stay, and `eula.txt` is never written: that consent is yours.
 - **Data packs for any world** of the server, and a small number in the menu when there are newer versions. Nothing is ever updated by itself.
 - **Remove with or without its settings**. The folder with the settings of a plugin stays unless you choose otherwise.
+- **Crossplay**: people with the Bedrock Edition on a Java server in one press, with Geyser and Floodgate from their makers. See below.
+- **Add-ons for a Bedrock Dedicated Server**: behaviour and resource packs, on and off for each world and in the right order. See below.
 - **Undo**: old files wait in the folder `.market` of the server. Every change can be taken back for 14 days, also a whole modpack.
 - **It goes on by itself** in the panel's queue. Close the page, come back, or go on after something was interrupted.
+
+### Crossplay
+
+For Paper, Purpur, Folia, Spigot, Velocity, Waterfall, BungeeCord, Fabric and NeoForge, as far as [the makers of Geyser support them](https://geysermc.org/wiki/geyser/supported-versions).
+
+- **One press** fetches [Geyser](https://geysermc.org) and Floodgate from their official download address with their checksums, and ViaVersion where the server is older than the
+  version Geyser speaks. An address and a port to give to players are shown at the end.
+- **A second port of the server** is needed. Use one it has, or get a new one the way the panel gives ports: with the owner's switch, the limit of the server and
+  the right to add ports. If there is none, the page says so and whom to ask. Nothing goes around these rules.
+- **The settings of Geyser are written, yours stay.** Only the lines for the port, the address and the sign-in are changed. A Geyser that is there already is taken over with its settings.
+- **After the start it is asked whether it answers**, the same question a Bedrock game asks first. This proves the finding of the server (TCP). Playing goes over UDP on
+  the same port, so your host has to let both through.
+- **Update** when there is a newer build, move to another port, or **take it off** again: files, folders, lines and the port go, and what was there before comes back.
+- Behind a proxy it belongs on the proxy. The page says so on a server that stands behind one.
+
+### Add-ons for Bedrock Dedicated Server
+
+- **Upload** `.mcpack`, `.mcaddon` or `.zip`. It is read first: names, versions, what each pack needs, what it would replace. Nothing is changed before you say yes.
+- **Per world**: on, off, and the order. The first pack in the list wins where two change the same thing.
+- **What players have to download** (texture pack required) and **Beta APIs** for add-ons with scripts are switches on the same page.
+- **Remove and undo**: the server and its worlds are afterwards as they were, file for file.
+- An archive from a stranger is never unpacked on the server. The panel takes it apart, leaves out programs and paths that lead elsewhere, and hands on a clean one.
+- For another version of the Bedrock server itself there is [Versions](https://github.com/byteprinthq/versions).
 
 ### How files get in
 
@@ -94,6 +119,22 @@ Folders that a pack put aside whole (plugins, mods, worlds) stay until you delet
 
 ![A change that switched a plugin off, with Undo](art/changes.webp)
 
+### Let Bedrock players in
+
+Geyser and Floodgate are set up in one press. The page says whether the port answers and what players type in.
+
+![Crossplay is set up, with address and port to give to players](art/crossplay.webp)
+
+The port is one the server has, or a new one the panel gives.
+
+![The dialog with files, port and restart](art/crossplay-set.webp)
+
+### Add-ons of a Bedrock server
+
+Switch packs on and off for a world and put them in order.
+
+![Add-ons of a Bedrock server with their versions and order](art/addons.webp)
+
 ### Settings for the owner
 
 The owner of the panel chooses the sources and sets the limits.
@@ -113,7 +154,7 @@ You need Pterodactyl v2 and [byp](https://github.com/byteprinthq/byteprint). Wit
 
 ## With Plans
 
-With the extension [Plans](https://github.com/byteprinthq/plans) the owner of the panel decides per game and egg where Market is open, which kinds may be installed (plugins, mods, modpacks, data packs, resource packs), from which sources, and how large a file may be. This comes on top of the settings below: both have to allow it. What is installed stays and can still be switched off, removed and taken back. `tests/plans.php` tries this with a stand-in.
+With the extension [Plans](https://github.com/byteprinthq/plans) the owner of the panel decides per game and egg where Market is open, which kinds may be installed (plugins, mods, modpacks, data packs, resource packs, add-ons for Bedrock, crossplay), from which sources, and how large a file may be. This comes on top of the settings below: both have to allow it. What is installed stays and can still be switched off, removed and taken back. `tests/plans.php` tries this with a stand-in.
 
 ## Settings
 
@@ -138,6 +179,7 @@ Admin, Extensions, Market:
 | Look (`ext.market.view`) | read files | The page and what is installed |
 | Install (`ext.market.install`) | create and change files | Install and update |
 | Manage (`ext.market.manage`) | change and delete files | Switch off and remove |
+| Crossplay (`ext.market.crossplay`) | create, change and delete files | Set up, update, move and take off Geyser. A new port needs the right to add ports, giving it back the right to remove them, a restart the rights for that |
 | Packs (`ext.market.packs`) | create, change and delete files | Modpacks. A backup needs the right for backups, a change of software the right of Versions to change it, starting and stopping the rights for that |
 
 Opening the page changes nothing. Files nobody has read yet are read when somebody opens it who may install, manage or use packs.
@@ -146,7 +188,7 @@ To take a change back you need the right of the change. Everything is in the act
 ## What leaves your panel
 
 The panel asks the sources that are switched on: `api.modrinth.com`, `hangar.papermc.io`, `api.spiget.org`, `umod.org`, `thunderstore.io`,
-`api.curseforge.com`. They see the address of your panel, the words somebody searched for, and the checksums of files in the plugin and mod folders. They
+`api.curseforge.com`, and for crossplay `download.geysermc.org`. They see the address of your panel, the words somebody searched for, and the checksums of files in the plugin and mod folders. They
 do not see who asked or which server it was for. Files come from them and from the places they send us on to; for modpacks also from GitHub and GitLab.
 Pictures in descriptions are fetched by the panel from wherever the author put them, so the browser of your users never asks a stranger.
 Answers are kept for minutes to hours, and the panel keeps to fewer questions than the sources allow.
@@ -160,6 +202,9 @@ A resource pack is not stored on the server. Its address is written into `server
 - Mods that only players need are left out when Modrinth says so. A pack may also bring one that Modrinth does not know, among its own files, and then the server
   does not start: Market says so, the console names the mod. Remove it under Installed, or take the pack back.
 - The memory a pack needs is an estimate by the number of its mods. Makers seldom say it.
+- Crossplay does not open ports in the firewall of your host, and it cannot tell from inside whether UDP arrives.
+- Add-ons from the marketplace of the game are bound to the account that bought them and cannot be put on a server.
+- Scripts of an add-on are made for certain releases of the server. The page shows the oldest release a pack asks for; only the console says whether its scripts run.
 - SpigotMC names no checksums and only rough versions; the page says so. Paid projects are links.
 - CurseForge was built after its documentation and tested with pretended answers only, not with a real key.
 - Files that a maker on CurseForge does not let others hand out are listed with links. You put them there yourself.
@@ -179,7 +224,7 @@ settings and pictures of Market go when it is removed. What was installed stays 
 
     byp dev
 
-Tests, inside a panel that has Market: `php tests/unit.php`, `php tests/routes.php`, `php tests/real.php` and `php tests/others.php` (ask the sources, and make servers of their own), `php tests/broken.php` (stops the work in the middle again and again).
+Tests, inside a panel that has Market: `php tests/unit.php`, `php tests/bedrock.php`, `php tests/routes.php`, `php tests/addons.php`, `php tests/real.php` and `php tests/others.php` (ask the sources, and make servers of their own), `php tests/broken.php` (stops the work in the middle again and again).
 
 ## Made by Zrzur
 

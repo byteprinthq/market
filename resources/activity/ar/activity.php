@@ -14,5 +14,11 @@ return [
         'undo' => 'تراجع عن تغيير في المتجر: :names',
         'setup' => 'أخبر المتجر أن الخادم يعمل بـ :software :game',
         'failed' => 'لم يتمكن المتجر من إنهاء :name: :reason',
+        'crossplay' => 'أعدّ اللعب المشترك عبر Market: :names',
+        'crossplay-update' => 'عدّل اللعب المشترك عبر Market: :names',
+        'uncross' => 'أزال اللعب المشترك عبر Market',
+        'addons' => 'ثبّت إضافات عبر Market: :names',
+        'addon-set' => 'عدّل إضافات العالم :names عبر Market',
+        'addon-remove' => 'أزال إضافات عبر Market: :names',
     ],
 ];

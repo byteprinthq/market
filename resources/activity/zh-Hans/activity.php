@@ -14,5 +14,11 @@ return [
         'undo' => '撤销了 Market 的更改：:names',
         'setup' => '告知 Market 此服务器运行 :software :game',
         'failed' => 'Market 未能完成 :name：:reason',
+        'crossplay' => '通过 Market 设置了跨平台联机：:names',
+        'crossplay-update' => '通过 Market 更改了跨平台联机：:names',
+        'uncross' => '通过 Market 移除了跨平台联机',
+        'addons' => '通过 Market 安装了附加包：:names',
+        'addon-set' => '通过 Market 更改了世界 :names 的附加包',
+        'addon-remove' => '通过 Market 移除了附加包：:names',
     ],
 ];

@@ -2,6 +2,7 @@ import { Button, Dialog, ProgressBar, useSendServerPower, useServerPermission } 
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { deed, isBusy, useApi, useAsk, useRefresh, useStartChange, useInstalled, type Change, type Start } from './api';
+import { AddonReview } from './Addons';
 import { ByHand, PackReview } from './Pack';
 import { counted, Dot, useTrouble } from './parts';
 import { Undo } from './Undo';
@@ -120,9 +121,9 @@ function Bar({ change, start, restart, onClose }: { change: Change; start: Start
                 </p>
                 {busy && <ProgressBar tone='accent' value={change.status === 'reading' || change.total < 2 ? null : (change.done / change.total) * 100} label={words} />}
                 {busy && change.total > 1 && change.status !== 'reading' && <p className='market-quiet'>{t('steps_done', { done: Math.min(change.done + 1, change.total), total: change.total })}</p>}
-                {busy && change.step && ['stop', 'backup', 'software', 'start'].includes(change.step) && <p>{t(`now.${change.step === 'start' && change.status === 'undoing' ? 'stop' : change.step}`)}</p>}
+                {busy && change.step && ['stop', 'backup', 'software', 'start', 'ask'].includes(change.step) && <p>{t(`now.${change.step === 'start' && change.status === 'undoing' ? 'stop' : change.step}`)}</p>}
                 {busy && <p className='market-quiet'>{t('may_leave')}</p>}
-                {change.status === 'done' && change.about.note && <p>{t(`pack.note_${change.about.note}`)}</p>}
+                {change.about.note && change.status === (change.about.note === 'port' ? 'undone' : 'done') && <p>{t(`pack.note_${change.about.note}`)}</p>}
                 {change.status === 'done' && change.kind === 'pack' && <ByHand files={change.about.review?.byhand} />}
                 {change.status === 'failed' && ['pack', 'unpack'].includes(change.kind) && <p className='market-quiet'>{t('pack.all_back')}</p>}
                 {change.trouble && <p className='market-error'>{t(`trouble.${change.trouble.why}`, counted(change.trouble.values))}</p>}
@@ -152,7 +153,8 @@ function Bar({ change, start, restart, onClose }: { change: Change; start: Start
                     )}
                 </div>
             )}
-            {change.status === 'review' && change.may && looking && <PackReview change={change} start={start} onClose={() => setLooking(false)} onDrop={onClose} />}
+            {change.status === 'review' && change.may && looking && change.kind === 'addons' && <AddonReview change={change} onClose={() => setLooking(false)} onDrop={onClose} />}
+            {change.status === 'review' && change.may && looking && change.kind !== 'addons' && <PackReview change={change} start={start} onClose={() => setLooking(false)} onDrop={onClose} />}
         </div>
     );
 }

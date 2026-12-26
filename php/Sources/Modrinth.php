@@ -96,6 +96,14 @@ final class Modrinth implements Source
         return array_map($this->shape(...), array_values(array_filter($all, is_array(...))));
     }
 
+    /** What a project has for one loader and one game version, whatever this server is. @return list<array<string, mixed>> */
+    public function only(string $id, string $loader, string $game): array
+    {
+        $all = Ask::json('modrinth', self::AT.'/project/'.rawurlencode($id).'/version', ['loaders' => json_encode([$loader]), 'game_versions' => json_encode([$game]), 'include_changelog' => 'false'], 30, keep: 1440);
+
+        return array_map($this->shape(...), array_slice(array_values(array_filter($all, is_array(...))), 0, 60));
+    }
+
     public function version(string $id, string $version, Setup $setup, string $type): array
     {
         $one = Ask::json('modrinth', self::AT.'/version/'.rawurlencode($version), minutes: 60);

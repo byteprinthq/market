@@ -37,7 +37,9 @@ echo json_encode($review, 320)."\n";
 is('read', ['review', ['server.properties'], ['config/c2me.toml'], 1], [$change->status, $review['left'], $review['replaces'], $review['others']]);
 is('agreed', 202, $do('POST', "/packs/{$change->uuid}", ['aside' => true, 'backup' => false, 'tight' => true])[0]);
 
-$kill = function (string $until) use ($change): int {
+// One step may be begun twice. Killed there a second time the change stops and waits for a person, who presses "Go on". It must always be possible.
+$kill = function (string $until) use ($change, $do): int {
+    $stops = 0;
     for ($killed = 0; $change->refresh()->status !== $until && $killed < 400; $killed++) {
         $child = proc_open([PHP_BINARY, __FILE__, 'work', (string) $change->id], [], $pipes);
         usleep(random_int(350, 1100) * 1000);
@@ -45,10 +47,14 @@ $kill = function (string $until) use ($change): int {
         proc_close($child);
         Cache::lock("market:work:{$change->id}")->forceRelease(); // would run out by itself after 75 seconds
         if ($change->refresh()->status === 'failed') {
-            echo json_encode($change->trouble)."\n";
-            break;
+            if (($change->trouble['why'] ?? null) !== 'unknown' || $do('POST', "/changes/{$change->uuid}/on")[0] !== 202) {
+                echo json_encode($change->trouble)."\n";
+                break;
+            }
+            $stops++;
         }
     }
+    echo "gone on by hand $stops times\n";
 
     return $killed;
 };

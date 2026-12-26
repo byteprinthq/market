@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Market;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Pterodactyl\Facades\Extensions;
+use Pterodactyl\Models\Server;
 
 final class TidyCommand extends Command
 {
@@ -18,7 +20,7 @@ final class TidyCommand extends Command
     public static function wanted(): bool
     {
         try {
-            return is_dir(storage_path('app/private/market')) || Change::query()->exists();
+            return is_dir(storage_path('app/private/market')) || Cache::has(Addons::SENT) || Change::query()->exists();
         } catch (\Illuminate\Database\QueryException) {
             return false;
         }
@@ -40,8 +42,19 @@ final class TidyCommand extends Command
         foreach (Change::query()->where('status', 'review')->where('updated_at', '<', now()->subDay())->get() as $change) {
             @unlink($change->pack());
             @unlink($change->side());
+            $change->dropSent();
             $change->delete();
         }
+        // Archives somebody has sent and then left.
+        $sent = (array) Cache::get(Addons::SENT, []);
+        foreach ($sent as $folder => [$id, $at]) {
+            if ($this->option('all') || $at < time() - 86400) {
+                $server = Server::query()->with('node')->find($id);
+                rescue(fn () => $server === null ?: (new Node($server))->delete($folder), report: false);
+                unset($sent[$folder]);
+            }
+        }
+        $sent === [] ? Cache::forget(Addons::SENT) : Cache::put(Addons::SENT, $sent, 7 * 86400);
         Change::query()->where('kept', false)->whereNotIn('status', Change::BUSY)->where('updated_at', '<', now()->subDays(180))->delete();
 
         Thumbs::tidy((bool) $this->option('all'));

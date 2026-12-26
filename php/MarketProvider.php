@@ -31,6 +31,7 @@ final class MarketProvider extends ExtensionProvider
             'view' => 'Look at Market and at what is installed. Also needs the right to read files.',
             'install' => 'Install and update plugins, mods, data packs and resource packs. Also needs the rights to create and change files.',
             'manage' => 'Switch things off and remove them. Also needs the rights to change and delete files.',
+            'crossplay' => 'Let Bedrock players in with Geyser and Floodgate. Also needs the rights to create, change and delete files.',
             'packs' => 'Install modpacks. Also needs the rights to create, change and delete files.',
         ]);
         $this->registerSettings(new ExtensionSettingsDefinition($this->settings(), $this->form()));
@@ -90,10 +91,10 @@ final class MarketProvider extends ExtensionProvider
     /** Old files that still wait on servers stay there: they belong to the people who own the servers. market:tidy --all takes them away before. */
     private function forgetEverything(): void
     {
-        foreach (['market_packs', 'market_steps', 'market_changes', 'market_files'] as $table) {
+        foreach (['market_crossplay', 'market_packs', 'market_steps', 'market_changes', 'market_files'] as $table) {
             Schema::dropIfExists($table);
         }
-        DB::table('migrations')->whereIn('migration', ['2026_12_23_000000_create_market_tables', '2026_12_25_000000_create_market_packs_table'])->delete();
+        DB::table('migrations')->whereIn('migration', ['2026_12_23_000000_create_market_tables', '2026_12_25_000000_create_market_packs_table', '2026_12_26_000000_create_market_crossplay_table'])->delete();
         File::deleteDirectory(storage_path('app/private/market'));
     }
 }

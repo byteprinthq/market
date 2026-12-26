@@ -14,5 +14,11 @@ return [
         'undo' => 'Отменено изменение Market: :names',
         'setup' => 'Для Market указано, что на сервере :software :game',
         'failed' => 'Market не смог завершить :name: :reason',
+        'crossplay' => 'Настроен кроссплей через Market: :names',
+        'crossplay-update' => 'Изменён кроссплей через Market: :names',
+        'uncross' => 'Удалён кроссплей через Market',
+        'addons' => 'Установлены дополнения через Market: :names',
+        'addon-set' => 'Изменены дополнения мира :names через Market',
+        'addon-remove' => 'Удалены дополнения через Market: :names',
     ],
 ];

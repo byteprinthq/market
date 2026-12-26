@@ -14,5 +14,11 @@ return [
         'undo' => 'Deshizo un cambio de Market: :names',
         'setup' => 'Indicó a Market que este servidor usa :software :game',
         'failed' => 'Market no pudo terminar :name: :reason',
+        'crossplay' => 'Configuró el juego cruzado con Market: :names',
+        'crossplay-update' => 'Cambió el juego cruzado con Market: :names',
+        'uncross' => 'Quitó el juego cruzado con Market',
+        'addons' => 'Instaló add-ons con Market: :names',
+        'addon-set' => 'Cambió los add-ons del mundo :names con Market',
+        'addon-remove' => 'Quitó add-ons con Market: :names',
     ],
 ];

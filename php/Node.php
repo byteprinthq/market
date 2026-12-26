@@ -124,6 +124,12 @@ final class Node
         }
     }
 
+    public function make(string $folder): void
+    {
+        $this->ask(fn () => $this->files->createDirectory($folder, '/'));
+        $this->forget($folder);
+    }
+
     /** Unpacks a zip into the folder of the server. Files that are there are written over. */
     public function unpack(string $zip, int $seconds): void
     {

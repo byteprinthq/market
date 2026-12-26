@@ -44,12 +44,14 @@ setup() {
 }
 
 part units 300 unit.php
+part bedrock 200 bedrock.php
 part running 100 running.php
 part ends 100 ends.php
 part schedule 120 schedule.php
 part plans 300 plans.php
 part first 200 first.php
 part routes 900 routes.php
+part addons 600 addons.php
 # These install real things from the sources.
 if docker exec "$box" timeout 30 curl -fsS -o /dev/null https://api.modrinth.com/ 2>/dev/null; then
     part real 1100 real.php

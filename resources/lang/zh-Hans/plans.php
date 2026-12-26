@@ -19,4 +19,6 @@ return [
     'size' => '可安装的最大文件',
     'size_help' => '不安装超过此大小的单个文件。0：只按 Market 的设置。',
     'closing.stays' => '已安装的内容保留并继续使用。正在进行的更改会完成。',
+    'kinds.addon' => '基岩版附加包',
+    'kinds.crossplay' => '与基岩版跨平台联机',
 ];

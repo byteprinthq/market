@@ -59,11 +59,18 @@ $is('just fits', 'ok', $says(fn () => Limits::size($server, 5 * 1024 * 1024, 'a'
 $is('too large, the number is named', 'too_big 5', (function () use ($server): string { try { Limits::size($server, 5 * 1024 * 1024 + 1, 'a'); return 'ok'; } catch (Trouble $no) { return $no->why.' '.$no->values['mb']; } })());
 $plans(['size' => 100000]);
 $is('never more than the setting', Shelf::limit(), Limits::bytes($server));
+$plans(['kinds' => ['plugin']]);
+$is('crossplay is a kind of its own', 'closed_kind', $says(fn () => Limits::kind($server, 'crossplay')));
+$is('and add-ons of Bedrock too', 'closed_kind', $says(fn () => Limits::kind($server, 'addon')));
+$plans(['kinds' => ['crossplay', 'addon']]);
+$is('both allowed', ['ok', 'ok'], [$says(fn () => Limits::kind($server, 'crossplay')), $says(fn () => Limits::kind($server, 'addon'))]);
 $plans(['kinds' => [], 'sources' => []]);
 $is('nothing ticked', [], Limits::offered($server, $pages));
 $code = fn (string $file): string => (string) file_get_contents(dirname(__DIR__)."/php/$file");
 $is('search and versions ask', 1, preg_match('/function from\(.*?Limits::check/s', $code('BrowseController.php')));
 $is('a pack is asked again when started', 1, preg_match('/function startPack\(.*?Limits::check.*?Limits::size.*?function dropPack/s', $code('ManageController.php')));
 
+$is('every way in asks the plan', [1, 1, 3], [preg_match('/function set\(.*?Limits::kind.*?function off/s', $code('CrossplayController.php')), preg_match('/function show\(.*?Limits::kind.*?function set/s', $code('CrossplayController.php')), substr_count($code('AddonController.php'), "Limits::kind(\$server, 'addon')")]);
+$is('and the way out never does', 0, preg_match('/function off\(((?!function check).)*Limits::/s', $code('CrossplayController.php')));
 echo "$asked asked, $wrong wrong\n";
 exit($wrong ? 1 : 0);

@@ -2,8 +2,10 @@ import { Button, Dialog, NamedIcon, PageHeading, PanelLink, resolvePanelDestinat
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useApi, useAsk, useInstalled, usePlace, useRefresh, useSameServer, useStart, type Setup, type Start, type Updates } from './api';
+import Addons from './Addons';
 import Browse from './Browse';
 import Changes from './Changes';
+import Crossplay from './Crossplay';
 import Installed from './Installed';
 import { Nothing, Problem, useTrouble, Waiting } from './parts';
 import Project from './Project';
@@ -30,7 +32,7 @@ export default function Page() {
                     <Problem error={start.error} again={() => void start.refetch()} />
                 ) : (
                     <>
-                        <Tabs />
+                        <Tabs start={start.data} />
                         <Running start={start.data} />
                         {place.tab === 'changes' ? (
                             <Changes />
@@ -38,6 +40,10 @@ export default function Page() {
                             <Nothing title={t('setup.unknown')} text={t('setup.unknown_text')}>
                                 {start.data.can.install && <Button onClick={() => setChoosing(true)}>{t('setup.choose')}</Button>}
                             </Nothing>
+                        ) : setup!.software === 'bedrock' ? (
+                            <Addons />
+                        ) : place.tab === 'crossplay' && start.data.crossplay ? (
+                            <Crossplay />
                         ) : place.tab === 'installed' ? (
                             <Installed start={start.data} />
                         ) : start.data.sources.length === 0 ? (
@@ -76,19 +82,25 @@ function ServerLine({ setup, onChange }: { setup: Setup; onChange?: () => void }
     );
 }
 
-function Tabs() {
+function Tabs({ start }: { start: Start }) {
     const { t } = useWords();
     const [place] = usePlace();
     const { params } = usePanelLocation();
     const here = useInstalled();
     useSameServer(here.data, here.dataUpdatedAt);
-    const updates = useAsk<Updates>('/updates', undefined, { stale: 600_000, enabled: here.data !== undefined && here.data.unread === 0 && here.data.files.length > 0 });
+    const updates = useAsk<Updates>('/updates', undefined, { stale: 600_000, enabled: start.setup.software !== 'bedrock' && here.data !== undefined && here.data.unread === 0 && here.data.files.length > 0 });
     const waiting = Object.keys(updates.data?.updates ?? {}).length;
-    const tabs = [
-        { id: undefined, name: t('tabs.browse') },
-        { id: 'installed' as const, name: t('tabs.installed'), count: here.data?.files.length, news: waiting },
-        { id: 'changes' as const, name: t('tabs.changes') },
-    ];
+    const last = { id: 'changes' as const, name: t('tabs.changes') };
+    // There is no list to look through for a Bedrock server: its packs come from the person.
+    const tabs: { id: 'installed' | 'crossplay' | 'changes' | undefined; name: string; count?: number; news?: number }[] =
+        start.setup.software === 'bedrock'
+            ? [{ id: undefined, name: t('tabs.addons') }, last]
+            : [
+                  { id: undefined, name: t('tabs.browse') },
+                  { id: 'installed' as const, name: t('tabs.installed'), count: here.data?.files.length, news: waiting },
+                  ...(start.crossplay ? [{ id: 'crossplay' as const, name: t('tabs.crossplay') }] : []),
+                  last,
+              ];
 
     return (
         <nav className='market-tabs' aria-label={t('title')}>
@@ -148,7 +160,7 @@ function Choose({ start, onClose }: { start: Start; onClose: () => void }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<unknown>(null);
     const games = useAsk<{ games: string[] }>('/games', undefined, { stale: 3_600_000 });
-    const java = !['rust', 'valheim', 'velocity', 'waterfall', 'bungeecord'].includes(software);
+    const java = !['rust', 'valheim', 'velocity', 'waterfall', 'bungeecord', 'bedrock'].includes(software);
     const save = async (value: { software: string | null; game: string | null }) => {
         setBusy(true);
         setError(null);

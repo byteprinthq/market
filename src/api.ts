@@ -3,6 +3,8 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, 
 import { useCallback, useEffect } from 'react';
 
 export type Kind = 'plugin' | 'mod' | 'modpack' | 'datapack' | 'resourcepack';
+/** Which half of the game a Bedrock pack changes. */
+export type Side = 'behavior' | 'resource';
 export type Fits = 'yes' | 'version' | 'software' | 'unknown';
 /** A text, or a part with its children. Built by php/Page.php from what an author wrote. */
 export type Rich = string | { t: string; a?: { href?: string; src?: string; alt?: string; start?: number }; c?: Rich[] };
@@ -25,6 +27,8 @@ export interface Start {
     setup: Setup;
     sources: { id: string; name: string; types: Kind[]; sorts: string[] }[];
     can: { install: boolean; manage: boolean; packs: boolean; backup: boolean };
+    /** Is there a tab for crossplay? */
+    crossplay: boolean;
     change: string | null;
     software: Record<string, string>;
     /** The largest file Plans allows, in MB; 0 is no limit of the plan. */
@@ -173,6 +177,8 @@ export interface Review {
     other_names: string[];
     before: string | null;
     outdated: number;
+    /** An archive with packs for Bedrock instead. */
+    packs?: AddonFound[];
 }
 /** What a pack asks of the server itself (php/Move.php). */
 export interface Move {
@@ -218,11 +224,88 @@ export interface OnServer {
     since: string | null;
     before: string | null;
 }
+/** php/CrossplayController.php */
+export interface CrossplayPort {
+    id: number;
+    port: number;
+    host: string;
+    notes: string;
+    /** The settings Geyser had before name this one. */
+    before: boolean;
+}
+type Values = Record<string, string | number>;
+export interface CrossplayState {
+    stop: { why: string; values: Values } | null;
+    trouble: { why: string; values: Values } | null;
+    on: {
+        port: number | null;
+        host: string | null;
+        files: { role: string; name: string; here: boolean; version: string | null; build: number | null; newer: string | null }[];
+        check: { ok: boolean; at: string; version?: string } | null;
+    } | null;
+    closed: boolean;
+    files: { role: string; title: string; number: string; old: string[] }[];
+    remarks: string[];
+    ports: CrossplayPort[];
+    /** Why there is no new port; null: there is one. */
+    new: 'right' | 'off' | 'limit' | null;
+    running: boolean;
+    can: { change: boolean; start: boolean; stop: boolean; check: boolean };
+}
+/** php/Addons.php */
+export interface Addon {
+    path: string;
+    folder: string;
+    type: Side;
+    world: string | null;
+    id: string | null;
+    name: string;
+    text: string;
+    version: string;
+    min: string;
+    script: boolean;
+    beta: boolean;
+    needs: { id: string; version: string }[];
+    broken: boolean;
+    twice: boolean;
+}
+export interface AddonState {
+    worlds: string[];
+    world: string | null;
+    played: string | null;
+    packs: Addon[];
+    more: boolean;
+    on: Record<Side, string[]>;
+    lost: { id: string; type: Side }[];
+    required: boolean;
+    beta: boolean;
+    running: boolean;
+    most: number;
+    closed: boolean;
+    can: { install: boolean; manage: boolean; start: boolean; stop: boolean };
+}
+export interface AddonFound {
+    key: string;
+    id: string;
+    type: Side | 'template' | 'skin' | 'other';
+    name: string;
+    version: string;
+    min: string;
+    beta: boolean;
+    bytes: number;
+    here: string | null;
+    older: boolean;
+    fits: boolean;
+    newer: boolean;
+    needs: { id: string }[];
+}
 export interface Change {
     id: string;
-    kind: 'install' | 'update' | 'remove' | 'switch' | 'pack' | 'unpack';
+    kind: 'install' | 'update' | 'remove' | 'switch' | 'pack' | 'unpack' | 'crossplay' | 'uncross' | 'addons' | 'addon_set' | 'addon_remove';
     status: 'reading' | 'review' | 'waiting' | 'running' | 'done' | 'failed' | 'undoing' | 'undone';
-    about: { title: string; names: string[]; icon?: string | null; on?: boolean; older?: boolean; review?: Review; source?: string; project?: string; version?: string; note?: 'eula' | 'slow' };
+    about: { title: string; names: string[]; icon?: string | null; on?: boolean; older?: boolean; review?: Review; source?: string; project?: string; version?: string; note?: 'eula' | 'slow' | 'silent' | 'port'; renew?: boolean };
+    /** Does the server stop for it, and for the way back? */
+    whole: boolean;
     /** What a pack is at right now. */
     step: string | null;
     trouble: { why: string; values: Record<string, string | number> } | null;
@@ -238,7 +321,7 @@ export interface Change {
 }
 
 /** Which sentence of doing.* and did.* belongs to a change. */
-export const deed = (change: Change) => (change.kind === 'update' && change.about.older ? 'older' : change.kind);
+export const deed = (change: Change) => (change.kind === 'update' && change.about.older ? 'older' : change.kind === 'crossplay' && change.about.renew ? 'crossplay_new' : change.kind);
 
 export const isBusy = (change: Change) => ['reading', 'waiting', 'running', 'undoing'].includes(change.status);
 
@@ -354,7 +437,7 @@ export function useRefresh() {
     const client = useQueryClient();
 
     return useCallback(() => {
-        for (const path of ['/installed', '/updates', '/changes', '/kept', '/search', '/project', '/versions']) void client.invalidateQueries({ queryKey: ['market', uuid, path] });
+        for (const path of ['/installed', '/updates', '/changes', '/kept', '/crossplay', '/addons', '/search', '/project', '/versions']) void client.invalidateQueries({ queryKey: ['market', uuid, path] });
     }, [client, uuid]);
 }
 
@@ -374,7 +457,7 @@ export function useStartChange<TInput>(method: 'post' | 'put', path: (input: TIn
 }
 
 export interface Place {
-    tab?: 'installed' | 'changes';
+    tab?: 'installed' | 'crossplay' | 'changes';
     source?: string;
     type?: Kind;
     q?: string;

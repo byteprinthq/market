@@ -43,7 +43,9 @@ final class BrowseController
             ],
             'setup' => ['types' => array_values(array_intersect($setup->types(), Limits::kinds($server)))] + $setup->toArray(), 'sources' => $offered, 'left' => Sources::left($setup),
             'up_to' => Limits::mb($server),
-            'can' => array_combine($all = ['install', 'manage', 'packs'], array_map(fn (string $what): bool => Guard::can($request, $server, $what), $all)) + ['backup' => $request->user()->can('backup.create', $server) && $server->backup_limit > 0],
+            'can' => array_combine($all = ['install', 'manage', 'packs', 'crossplay'], array_map(fn (string $what): bool => Guard::can($request, $server, $what), $all)) + ['backup' => $request->user()->can('backup.create', $server) && $server->backup_limit > 0],
+            // Which tabs there are besides the lists: crossplay stays where it was put, also when the plan leaves it out by now.
+            'crossplay' => Geyser::platform($setup->software) !== null && (in_array('crossplay', Limits::kinds($server), true) || Crossplay::of($server) !== null),
             'change' => $running?->uuid,
             'seen' => $setup->key(),
             'first' => $this->first($request, $server, $setup, $offered, $setup->types()),

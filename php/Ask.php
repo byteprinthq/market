@@ -17,7 +17,7 @@ final class Ask
     private static array $renewed = [];
 
     /** Questions a minute. Modrinth allows 300 for one address; the others name no number, so we stay small. */
-    private const array PACE = ['modrinth' => 200, 'hangar' => 60, 'spiget' => 60, 'curseforge' => 60, 'umod' => 20, 'thunderstore' => 60];
+    private const array PACE = ['modrinth' => 200, 'hangar' => 60, 'spiget' => 60, 'curseforge' => 60, 'umod' => 20, 'thunderstore' => 60, 'geysermc' => 30];
 
     /**
      * For lists to look at: what we were told before is shown at once, and asked again when our answer is out. Never for what gets installed.

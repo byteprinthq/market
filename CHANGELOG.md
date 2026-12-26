@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- Crossplay: people with the Bedrock Edition join a Java server. Geyser and Floodgate are set up in one press on Paper, Purpur, Folia, Spigot, Velocity, Waterfall, BungeeCord, Fabric and NeoForge, with checksums, on a port of the server
+- The page shows the address to give to players and asks the port whether it answers. Update, move to another port, and take it off again with everything it brought
+- A Geyser somebody has put there by hand is taken over with its settings
+- Add-ons for Bedrock Dedicated Server: upload behaviour and resource packs, see what is in them first, switch them on and off for each world, order them, remove them
+- Texture packs can be made required and Beta APIs switched on for a world
+- With Plans: crossplay and add-ons for Bedrock are kinds of their own. Somebody who has saved a list of kinds before ticks them once
+- A server that is still loading is told to stop again until it hears
+- Crossplay taken off leaves settings of Geyser you have changed yourself since then. Taking that back also works when somebody else has the port by now: everything else returns, and the page asks for another port
+
 ## 1.1.2
 
 - A change that brings the panel's worker down is not begun again and again: it stops, says so, and waits for you

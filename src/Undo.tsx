@@ -8,7 +8,7 @@ import { useWords } from './words';
 export function Undo({ change, isPending, onUndo }: { change: Change; isPending: boolean; onUndo: () => void }) {
     const { t } = useWords();
     const [asking, setAsking] = useState(false);
-    const large = ['pack', 'unpack'].includes(change.kind);
+    const large = change.whole;
 
     return (
         <>
@@ -26,7 +26,7 @@ export function Undo({ change, isPending, onUndo }: { change: Change; isPending:
                         onUndo();
                     }}
                 >
-                    <span ref={mark} className='market-ask'>{t('undo_text')}</span>
+                    <span ref={mark} className='market-ask'>{t(['pack', 'unpack'].includes(change.kind) ? 'undo_text' : 'undo_text_short')}</span>
                 </Dialog.Confirm>
             )}
         </>

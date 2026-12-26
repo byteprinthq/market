@@ -225,7 +225,7 @@ final class ManageController
             'aside' => (bool) $want['aside'], 'backup' => (bool) $want['backup'], 'start' => $start, 'theirs' => (bool) ($want['theirs'] ?? false), 'running' => $plan['running'],
             'want' => $wants === null ? null : $wants + ['world' => $plan['wish'] ?? 'along'], 'folders' => $wants === null ? [] : $plan['folders'],
         ]] + $change->about]);
-        $this->again($change, $server, 'waiting', ['review']);
+        $change->turn('waiting', ['review']);
         Activity::event('market:pack')->subject($server)->property(['names' => $change->about['names'][0]])->log();
 
         return $this->said($change, $server, $request);
@@ -299,8 +299,7 @@ final class ManageController
 
     public function dropPack(Request $request, Server $server, string $change): JsonResponse
     {
-        Guard::let($request, $server, 'packs');
-        $change = BrowseController::find($server, $change);
+        $change = $this->mine($request, $server, $change);
         if ($change->status !== 'review') {
             throw new Trouble('changed', status: 409);
         }
@@ -315,18 +314,23 @@ final class ManageController
         if (! $change->undoable()) {
             throw new Trouble('later', ['name' => (string) ($change->follower()?->about['title'] ?? '')], 409);
         }
-        if (in_array($change->kind, ['pack', 'unpack'], true)) {
+        if ($change->whole()) {
             abort_if((new Node($server))->state()['running'] && ! $request->user()->can('control.stop', $server), 403);
+            // The port of crossplay goes or comes back with it, and that is a right of the panel.
+            foreach ($change->steps()->where('act', 'port')->get() as $step) {
+                $leaves = ! ($step->data['off'] ?? false);
+                abort_if((! $leaves || ($step->data['own'] ?? false)) && ! $request->user()->can($leaves ? 'allocation.delete' : 'allocation.create', $server), 403);
+            }
             // Said now, not after the files are back and the software is not.
             $software = $change->steps()->where('act', 'software')->first()?->data['id'] ?? null;
             if ($software !== null && Versioned::there() === 'yes') {
                 $may = Versions::undoable($server, $software) ? Versions::planBack($server, $request->user(), $software, Move::BY)['rights'] === [] : $request->user()->can('ext.versions.change', $server);
                 throw_unless($may, new Trouble('software_rights', status: 403));
             }
-            // The way back is taken with the rights of whoever asks for it.
-            $change->update(['about' => ['back_by' => $request->user()->id] + $change->about]);
         }
-        $this->again($change, $server, 'undoing', ['done', 'failed']);
+        // The way back is taken with the rights of whoever asks for it.
+        $change->update(['about' => ['back_by' => $request->user()->id] + $change->about]);
+        $change->turn('undoing', ['done', 'failed']);
         Activity::event('market:undo')->subject($server)->property(['names' => implode(', ', array_slice($change->about['names'] ?? [], 0, 10))])->log();
 
         return $this->said($change, $server, $request);
@@ -335,20 +339,30 @@ final class ManageController
     public function goOn(Request $request, Server $server, string $change): JsonResponse
     {
         $change = $this->mine($request, $server, $change);
-        $this->again($change, $server, $change->steps()->exists() || isset($change->about['agreed']) ? 'waiting' : 'reading', ['failed']);
+        $this->left($request, $server, $change);
+        $change->turn($change->steps()->exists() || isset($change->about['agreed']) ? 'waiting' : 'reading', ['failed']);
 
         return $this->said($change, $server, $request);
     }
 
-    private function again(Change $change, Server $server, string $status, array $from): void
+    /** What is left to do is asked for by whoever goes on: with the plan and the rights of the panel it needed at the beginning. */
+    private function left(Request $request, Server $server, Change $change): void
     {
-        Change::free($server, $change->id);
-        // Only the first of two clicks finds the change as it was.
-        if (Change::query()->whereKey($change->id)->whereIn('status', $from)->update(['status' => $status, 'tries' => 0, 'updated_at' => now()]) !== 1) {
-            throw new Trouble('changed', status: 409);
+        $kind = ['crossplay' => 'crossplay', 'addons' => 'addon'][$change->kind] ?? null;
+        $kind === null || Limits::kind($server, $kind);
+        $can = fn (string $right): bool => (bool) $request->user()->can($right, $server);
+        $steps = $change->steps()->get();
+        $acts = $steps->where('done', false)->pluck('act')->all();
+        if ($steps->isEmpty() && isset($change->about['agreed'])) {
+            $agreed = $change->about['agreed'];
+            $acts = [...(($agreed['start'] ?? false) ? ['stop', 'start'] : []), ...($change->kind === 'pack' || ($agreed['beta'] ?? false) ? ['stop'] : [])];
         }
-        $change->refresh();
-        ChangeJob::dispatch($change->id);
+        abort_if(in_array('start', $acts, true) && ! $can('control.start'), 403);
+        abort_if(array_intersect(['stop', 'level', 'software'], $acts) !== [] && ! $can('control.stop') && (new Node($server))->state()['running'], 403);
+        foreach ($steps->where('done', false)->where('act', 'port') as $step) {
+            $leaves = $step->data['off'] ?? false;
+            abort_if(($leaves || ($step->data['id'] === null && ! isset($step->data['port']))) && ! $can($leaves ? 'allocation.delete' : 'allocation.create'), 403);
+        }
     }
 
     private function mine(Request $request, Server $server, string $uuid): Change
@@ -364,6 +378,7 @@ final class ManageController
     {
         @unlink($change->pack());
         @unlink($change->side());
+        $change->dropSent();
         $change->delete();
     }
 

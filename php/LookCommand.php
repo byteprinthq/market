@@ -23,7 +23,7 @@ final class LookCommand extends Command
     public static function wanted(): bool
     {
         try {
-            return (bool) Extensions::settings('market')->get('look', true) && Known::query()->whereNotNull('origin')->exists();
+            return (bool) Extensions::settings('market')->get('look', true) && (Known::query()->whereNotNull('origin')->exists() || Crossplay::query()->exists());
         } catch (\Illuminate\Database\QueryException) {
             return false;
         }
@@ -33,6 +33,7 @@ final class LookCommand extends Command
     {
         $end = microtime(true) + self::SPAN * 60;
         $ids = Known::query()->whereNotNull('origin')->when($this->option('server'), fn ($query, string $id) => $query->where('server_id', (int) $id))->distinct()->pluck('server_id')
+            ->merge(Crossplay::query()->when($this->option('server'), fn ($query, string $id) => $query->where('server_id', (int) $id))->pluck('server_id'))->unique()
             ->sortBy(fn (int $id): int => (int) cache()->get("market:looked:$id", 0));
         $looked = $failed = 0;
         foreach ($ids as $id) {
@@ -46,7 +47,11 @@ final class LookCommand extends Command
             cache()->put("market:looked:$id", time(), 30 * 86400);
             try {
                 $node = new Node($server);
-                (new Shelf($server, Setup::of($server, $node), $node))->updates();
+                $setup = Setup::of($server, $node);
+                (new Shelf($server, $setup, $node))->updates();
+                if (($row = Crossplay::of($server)) !== null) {
+                    Look::cross($server, count(array_filter(array_column($row->state($server, $node, Crossplay::plan($server, $setup, $node))['files'], 'newer'))));
+                }
                 $looked++;
             } catch (Trouble) {
                 $failed++;
