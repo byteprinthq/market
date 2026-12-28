@@ -2,7 +2,7 @@
 
 Find, install, update and remove plugins, mods, modpacks, data packs and resource packs on the page of a server, and take back what went wrong.
 
-Made by [Zrzur](https://zrzur.com), part of [Byteprint](https://github.com/byteprinthq): extensions and a new look for Pterodactyl v2.
+Made by [Zrzur](https://zrzur.com), part of [Bloxent](https://github.com/bloxent): extensions and a new look for Pterodactyl v2.
 
 ![The Market page: add-ons found for this server](art/page.webp)
 
@@ -20,7 +20,7 @@ A page "Market" on every server it knows something for:
 - **Takes itself back when the server does not start.** Tick it, and Market starts the server with what is new. If it does not come up, the files before return and the page shows
   what the console said. It never does so when a person has done something on the server in the meantime.
 - **Mods that only players need are named before the install** and left out, alone and inside packs. Tick one to install it all the same.
-- **A mod for other software brings it along**: on a Paper server a Fabric mod can be installed together with the change to Fabric, as one change with one way back. Needs [Versions](https://github.com/byteprinthq/versions).
+- **A mod for other software brings it along**: on a Paper server a Fabric mod can be installed together with the change to Fabric, as one change with one way back. Needs [Versions](https://github.com/bloxent/versions).
 - **Several resource packs as one**: collect them, put them in order, and the panel joins them, gives them to the games of the players and writes address and SHA-1 into `server.properties`.
 - **Several at once**: collect plugins, mods and data packs while looking around and install them in one go; mark installed ones to switch off, switch on, install again or remove.
 - **Installed**: every file in the folders, recognised by its checksum where Modrinth or Hangar knows it. Update one or all, go back to an older version, switch off without deleting, remove.
@@ -28,7 +28,7 @@ A page "Market" on every server it knows something for:
   server cannot load says so in one sentence, with what it needs.
 - **Modpacks** from Modrinth, and from CurseForge with a key of your own: choose the version, filter by game version and loader, and see which mods are in it.
   The pack is read first and nothing is changed. Only what a server needs is installed, and what is left out for players only is named.
-- **A pack that needs other software brings it along**, with the extension [Versions](https://github.com/byteprinthq/versions). One summary shows the game version, the loader and its build, Java, the
+- **A pack that needs other software brings it along**, with the extension [Versions](https://github.com/bloxent/versions). One summary shows the game version, the loader and its build, Java, the
   memory and space, and what happens to world, plugins and settings. Then a backup, the software, the files and the first start, watched until the server is up. Old plugins are put aside, never deleted.
   A world of a newer game version is never opened by an older one: you get a new world and the old one is kept.
 - **Update a pack and keep what you changed**: files you edited, added or removed stay as you left them. Remove a pack with its files, and go back to the software before if you like.
@@ -61,7 +61,7 @@ For Paper, Purpur, Folia, Spigot, Velocity, Waterfall, BungeeCord, Fabric and Ne
 - **What players have to download** (texture pack required) and **Beta APIs** for add-ons with scripts are switches on the same page.
 - **Remove and undo**: the server and its worlds are afterwards as they were, file for file.
 - An archive from a stranger is never unpacked on the server. The panel takes it apart, leaves out programs and paths that lead elsewhere, and hands on a clean one.
-- For another version of the Bedrock server itself there is [Versions](https://github.com/byteprinthq/versions).
+- For another version of the Bedrock server itself there is [Versions](https://github.com/bloxent/versions).
 
 ### How files get in
 
@@ -175,21 +175,21 @@ The owner of the panel chooses the sources and sets the limits.
 
 You need Pterodactyl v2.
 
-**In the panel.** Download the `.pteroext` file of the [newest release](https://github.com/byteprinthq/market/releases/latest). In the admin area open **Extensions**, press **Install**,
+**In the panel.** Download the `.pteroext` file of the [newest release](https://github.com/bloxent/market/releases/latest). In the admin area open **Extensions**, press **Install**,
 choose the file and tick **Enable after install**. For an update do the same with the newer file; the panel asks before it replaces the old one.
 
-**With one press.** Our free page [Byteprint](https://github.com/byteprinthq/byteprint#install) in the admin area lists all our extensions, installs and updates them, and goes back when
+**With one press.** Our page [Bloxent](https://github.com/bloxent/bloxent#install) in the admin area lists all our extensions, installs and updates them, and goes back when
 you do not like a version. You bring it into the panel once.
 
-**With one line.** [byp](https://github.com/byteprinthq/byteprint) is our free tool for the machine the panel runs on. It installs, updates and takes back:
+**With one line.** [blx](https://github.com/bloxent/bloxent) is our tool for the machine the panel runs on. It installs, updates and takes back:
 
-    byp install https://github.com/byteprinthq/market
+    blx install https://github.com/bloxent/market
 
 The queue worker and the scheduler of the panel have to run, as the panel itself needs them.
 
 ## With Plans
 
-With the extension [Plans](https://github.com/byteprinthq/plans) the owner of the panel decides per game and egg where Market is open, which kinds may be installed (plugins, mods, modpacks, data packs, resource packs, add-ons for Bedrock, crossplay), from which sources, and how large a file may be. This comes on top of the settings below: both have to allow it. What is installed stays and can still be switched off, removed and taken back. `tests/plans.php` tries this with a stand-in.
+With the extension [Plans](https://github.com/bloxent/plans) the owner of the panel decides per game and egg where Market is open, which kinds may be installed (plugins, mods, modpacks, data packs, resource packs, add-ons for Bedrock, crossplay), from which sources, and how large a file may be. This comes on top of the settings below: both have to allow it. What is installed stays and can still be switched off, removed and taken back. `tests/plans.php` tries this with a stand-in.
 
 ## Settings
 
@@ -257,25 +257,25 @@ in the storage of the panel, and the games of the players fetch them there witho
 - A resource pack that was put together keeps the versions it was made from until you put it together again.
 - Settings that a plugin wrote itself are not touched, also not when you take a change back.
 - Thunderstore packages that bring more than plugins have to be installed by hand.
-- The panel's own activity page shows its sentences only in English. For any other language it needs the extension [Languages](https://github.com/byteprinthq/languages); the pages of this extension do not.
+- The panel's own activity page shows its sentences only in English. For any other language it needs the extension [Languages](https://github.com/bloxent/languages); the pages of this extension do not.
 
 ## Remove it
 
     php artisan market:tidy --all
-    byp remove market
+    blx remove market
 
 The first line takes the old files (`.market`) from the servers. While some are kept, the removal is refused and names that command. The tables,
 settings and pictures of Market go when it is removed. What was installed stays on the servers.
 
 ## Build it yourself
 
-    byp dev
+    blx dev
 
 Tests, inside a panel that has Market: `php tests/unit.php`, `php tests/bedrock.php`, `php tests/routes.php`, `php tests/addons.php`, `php tests/real.php` and `php tests/others.php` (ask the sources, and make servers of their own), `php tests/broken.php` (stops the work in the middle again and again).
 
 ## Made by Zrzur
 
-This is part of [Byteprint](https://github.com/byteprinthq), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
+This is part of [Bloxent](https://github.com/bloxent), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
 Questions and wishes: the issues here, or the [Zrzur server](https://zrzur.cc/zrzur).
 
 ## Licence
@@ -289,3 +289,5 @@ Questions and wishes: the issues here, or the [Zrzur server](https://zrzur.cc/zr
 - Parts that came from others keep their own licence. They are named in the file.
 
 The source is open to read; it is not "open source" in the sense of the Open Source Initiative, because of the third point.
+
+The line "Bloxent by Zrzur" has to stay visible. Where it is removed or hidden, the extensions of Bloxent stop until it is back. The panel, its servers and its files are not touched, and nothing is sent to us. Other changes to the code are allowed as the license says.

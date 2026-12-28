@@ -1,6 +1,6 @@
 <?php
 
-// The settings on the page Byteprint: ext-market::settings.<key>.label and .help.
+// The settings on the page Bloxent: ext-market::settings.<key>.label and .help.
 return [
     'tab_sources' => 'Fuentes',
     'tab_limits' => 'Límites',

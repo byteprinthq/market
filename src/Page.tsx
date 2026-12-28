@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { useApi, useAsk, useInstalled, usePlace, useRefresh, useSameServer, useStart, type Setup, type Start, type Updates } from './api';
 import Addons from './Addons';
 import Browse from './Browse';
-import Credit from './Credit';
 import Changes from './Changes';
 import Crossplay from './Crossplay';
 import Installed from './Installed';
@@ -62,7 +61,6 @@ export default function Page() {
                     </>
                 )}
             </div>
-            <Credit />
         </ServerContentBlock>
     );
 }

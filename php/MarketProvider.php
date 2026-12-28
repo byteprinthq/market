@@ -24,6 +24,7 @@ final class MarketProvider extends ExtensionProvider
 {
     public function boot(): void
     {
+        Named::orStop($this->id(), $this->extensionPath());
         $this->loadExtensionTranslations();
         // The words for the activity log of the server, next to the panel's own.
         $this->app->make('translation.loader')->addPath($this->extensionPath('resources', 'activity'));

@@ -6,6 +6,7 @@ import { ahead } from './ahead';
 import { askEarly, startOptions } from './api';
 import { useOpen, useSaid } from './plans';
 import { wordsOfReader } from './words';
+import { named } from './named';
 
 /** The page and its words, at the same time. */
 const page = () => Promise.all([import('./Page'), wordsOfReader()]).then(([one]) => one);
@@ -45,7 +46,7 @@ function useNew({ server }: ScreenContext): number | null {
 
 export default definePterodactylExtension({
     setup({ screens }) {
-        screens.register('main', page, { visible: useIsHere, badge: useNew });
+        screens.register('main', named(page), { visible: useIsHere, badge: useNew });
         const { pathname, search } = window.location;
         const at = /^\/server\/([\w-]+)\/market\/?$/.exec(pathname)?.[1];
         // An address with something special in it is read by the page itself.
