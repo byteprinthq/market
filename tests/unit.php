@@ -4,7 +4,7 @@
 use Illuminate\Http\Client\Request as Sent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use Market\{Ask, Bundle, Change, Jar, Names, Outside, Pack, Page, Properties, Setup, Trouble};
+use Market\{Ask, Bundle, Change, Jar, Merger, Names, Outside, Pack, Page, Properties, Setup, Since, Tags, Trouble};
 use Pterodactyl\Facades\Extensions;
 
 require '/app/vendor/autoload.php';
@@ -315,6 +315,51 @@ foreach (['another host' => 'https://evil.example/free.jar', 'a name in the host
 $is('not a pack', 'pack', $why(fn () => Pack::open($curse(['manifestType' => 'x']))));
 Cache::setDefaultDriver($usual);
 
+
+// Resource packs put together: the higher one wins, lists are joined, tricks in an archive are refused.
+$folder = sys_get_temp_dir().'/merge'.getmypid();
+mkdir($folder);
+$packed = function (string $name, array $files) use ($folder): string {
+    $zip = new ZipArchive;
+    $zip->open("$folder/$name", ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    foreach ($files as $path => $text) { $zip->addFromString($path, is_array($text) ? json_encode($text) : $text); }
+    $zip->close();
+
+    return "$folder/$name";
+};
+$mcmeta = fn (int $format, array $more = []): array => ['pack' => ['pack_format' => $format, 'description' => 'x'] + $more];
+$top = $packed('top.zip', ['pack.mcmeta' => $mcmeta(34, ['supported_formats' => [34, 46]]), 'assets/minecraft/textures/block/stone.png' => 'top', 'assets/minecraft/lang/en_us.json' => ['a' => 'top', 'b' => 'top'],
+    'assets/minecraft/font/default.json' => ['providers' => [['type' => 'one']]], 'assets/minecraft/models/item/stick.json' => ['parent' => 'p', 'overrides' => [['model' => 'top']]], 'readme.txt' => 'no', 'data/x.json' => '{}', '../evil.png' => 'no', 'assets/../../evil.png' => 'no']);
+$low = $packed('low.zip', ['pack.mcmeta' => $mcmeta(15), 'assets/minecraft/textures/block/stone.png' => 'low', 'assets/minecraft/textures/block/dirt.png' => 'low', 'assets/minecraft/lang/en_us.json' => ['b' => 'low', 'c' => 'low'],
+    'assets/minecraft/font/default.json' => ['providers' => [['type' => 'two'], ['type' => 'one']]], 'assets/minecraft/models/item/stick.json' => ['overrides' => [['model' => 'low']]], 'pack.png' => 'p']);
+$made = Merger::make([$top, $low], "$folder/out.zip", 'Both');
+$zip = new ZipArchive;
+$zip->open("$folder/out.zip");
+$in = array_map(fn (int $at): string => $zip->getNameIndex($at), range(0, $zip->numFiles - 1));
+sort($in);
+$json = fn (string $path): mixed => json_decode((string) $zip->getFromName($path), true);
+$is('merged: what is in it', ['assets/minecraft/font/default.json', 'assets/minecraft/lang/en_us.json', 'assets/minecraft/models/item/stick.json', 'assets/minecraft/textures/block/dirt.png', 'assets/minecraft/textures/block/stone.png', 'pack.mcmeta', 'pack.png'], $in);
+$is('merged: the higher one wins', ['top', 'low'], [$zip->getFromName('assets/minecraft/textures/block/stone.png'), $zip->getFromName('assets/minecraft/textures/block/dirt.png')]);
+$words = $json('assets/minecraft/lang/en_us.json');
+ksort($words);
+$is('merged: words', ['a' => 'top', 'b' => 'top', 'c' => 'low'], $words);
+$is('merged: letters', [['type' => 'one'], ['type' => 'two']], $json('assets/minecraft/font/default.json')['providers']);
+$is('merged: looks of an item, the last one counts', [['model' => 'low'], ['model' => 'top']], $json('assets/minecraft/models/item/stick.json')['overrides']);
+$is('merged: formats', ['min_inclusive' => 15, 'max_inclusive' => 46], $json('pack.mcmeta')['pack']['supported_formats']);
+$zip->close();
+$is('merged: the same again is the same file', $made['sha1'], Merger::make([$top, $low], "$folder/again.zip", 'Both')['sha1']);
+$is('merged: the other order is another one', false, $made['sha1'] === Merger::make([$low, $top], "$folder/other.zip", 'Both')['sha1']);
+$is('merged: no pack', 'merge_pack', $why(fn () => Merger::make([$packed('none.zip', ['a' => 'b'])], "$folder/x.zip", '')));
+file_put_contents("$folder/text.zip", 'hello');
+$is('merged: no archive', 'merge_pack', $why(fn () => Merger::make(["$folder/text.zip"], "$folder/x.zip", '')));
+$is('merged: nothing is left behind', [], glob("$folder/*.part*"));
+Illuminate\Support\Facades\File::deleteDirectory($folder);
+
+$is('mods only players need', ['modrinth' => ['a' => true, 'b' => false], 'curseforge' => ['7' => true]], Tags::read(['mods' => [
+    ['modrinth_id' => 'A', 'curseforge_id' => 7, 'correct_tags' => ['server' => 'unsupported']], ['modrinth_id' => 'b', 'curseforge_id' => null, 'correct_tags' => ['server' => 'optional']], ['modrinth_id' => 'c', 'correct_tags' => ['server' => 'x']], 'x', ['modrinth_id' => ['d']],
+]]));
+$is('no list', ['modrinth' => [], 'curseforge' => []], Tags::read(['mods' => 'x']));
+$is('what the console said', ['Error: bad'], Since::said(["\e[31mError: bad\e[0m", 'hello', 'at a.b.C(D.java:1)']));
 
 foreach (glob(sys_get_temp_dir().'/pack*') as $left) {
     @unlink($left);

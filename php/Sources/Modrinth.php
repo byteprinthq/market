@@ -6,6 +6,7 @@ namespace Market\Sources;
 
 use Market\Ask;
 use Market\Setup;
+use Market\Tags;
 use Market\Trouble;
 
 final class Modrinth implements Source
@@ -35,8 +36,8 @@ final class Modrinth implements Source
     {
         $facets = [["project_type:$type"]];
         $loaders = array_diff($setup->loadersFor($type), ['minecraft']);
-        if ($type === 'modpack') {
-            // A pack brings its own game and loader, so the list is only narrowed down by what somebody picks.
+        if (! $want['fitting']) {
+            // Then the list is only narrowed down by what somebody picks. A pack brings its own game and loader.
             foreach (['categories' => $want['loader'] ?? '', 'versions' => $want['game'] ?? ''] as $facet => $value) {
                 if ($value !== '') {
                     $facets[] = ["$facet:$value"];
@@ -50,7 +51,7 @@ final class Modrinth implements Source
                 $facets[] = ["versions:$setup->game"];
             }
         }
-        if (in_array($type, ['mod', 'modpack'], true)) {
+        if ($type === 'modpack' || $type === 'mod' && ! ($want['both'] ?? false)) {
             $facets[] = ['server_side:required', 'server_side:optional', 'server_side:unknown'];
         }
         if ($want['tag'] !== '') {
@@ -77,7 +78,7 @@ final class Modrinth implements Source
 
         return [
             ...$this->hit($one + ['author' => $owner['user']['username'] ?? '', 'project_id' => $one['id'], 'date_modified' => $one['updated'] ?? '', 'versions' => $one['game_versions'] ?? []], $type),
-            'loaders' => $one['loaders'] ?? [],
+            'loaders' => $one['loaders'] ?? [], 'players' => $type === 'mod' && self::players($one),
             'body' => ['kind' => 'markdown', 'text' => (string) ($one['body'] ?? '')],
             'licence' => ['name' => ($one['license']['name'] ?? '') ?: ($one['license']['id'] ?? ''), 'link' => $one['license']['url'] ?? null],
             'links' => array_filter(['source' => $one['source_url'] ?? null, 'issues' => $one['issues_url'] ?? null, 'wiki' => $one['wiki_url'] ?? null]),
@@ -146,11 +147,16 @@ final class Modrinth implements Source
         $found = [];
         foreach (array_chunk(array_values(array_unique($ids)), 100) as $some) {
             foreach (Ask::json('modrinth', self::AT.'/projects', ['ids' => json_encode($some)], 60) as $one) {
-                $found[$one['id']] = $this->hit($one + ['project_id' => $one['id'], 'author' => ''], $one['project_type'] ?? 'mod') + ['players' => ($one['server_side'] ?? '') === 'unsupported'];
+                $found[$one['id']] = $this->hit($one + ['project_id' => $one['id'], 'author' => ''], $one['project_type'] ?? 'mod') + ['players' => self::players($one)];
             }
         }
 
         return $found;
+    }
+
+    private static function players(array $one): bool
+    {
+        return Tags::players('modrinth', (string) ($one['slug'] ?? ''), (string) ($one['server_side'] ?? ''));
     }
 
     /** @return list<string> releases of the game, newest first */

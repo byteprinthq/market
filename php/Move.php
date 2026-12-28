@@ -131,6 +131,12 @@ final readonly class Move
         return array_values(array_filter(['plugins', 'mods'], fn (string $folder): bool => $this->node->folder($folder) !== []));
     }
 
+    /** Everything a pack may have brought besides the world, for a start from nothing. It is put aside, never deleted. @return list<string> */
+    public function settings(): array
+    {
+        return array_values(array_filter(['mods', 'config', 'defaultconfigs', 'kubejs', 'scripts', 'global_packs'], fn (string $folder): bool => $this->node->folder($folder) !== []));
+    }
+
     public function eula(): bool
     {
         return preg_match('/^\s*eula\s*=\s*true\s*$/mi', $this->node->text('eula.txt') ?? '') === 1;

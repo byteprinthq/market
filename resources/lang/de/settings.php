@@ -56,4 +56,16 @@ return [
         'label' => 'Gesperrte Projekte',
         'help' => 'Ein Link zur Projektseite oder der Name aus ihrer Adresse. Niemand kann diese finden oder installieren.',
     ],
+    'tags' => [
+        'label' => 'Liste der Mods, die nur Spieler brauchen',
+        'help' => 'Berichtigt falsche Angaben mancher Mods, damit sie auf Servern weggelassen werden. Fragt einmal am Tag pyrohost.github.io.',
+    ],
+    'merge' => [
+        'label' => 'Ressourcenpakete zusammenfügen',
+        'help' => 'Mehrere Ressourcenpakete werden eine Datei. Die Spiele der Spieler holen sie von diesem Panel, es muss also für sie erreichbar sein.',
+    ],
+    'merge_mb' => [
+        'label' => 'Zusammengefügte Ressourcenpakete: höchstens MB',
+        'help' => 'Was alle Pakete eines Servers zusammen wiegen dürfen. Das Spiel nimmt nicht mehr als 250.',
+    ],
 ];

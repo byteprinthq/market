@@ -28,6 +28,15 @@ final class Planner
     /** @var array<string, array<string, mixed>> what is there now, by source:project */
     private array $here = [];
 
+    /** @var list<array{key: string, title: string}> mods only players need, left out unless a person keeps them */
+    private array $only = [];
+
+    /** @var list<string> to be fetched once more in the version that is there */
+    private array $again = [];
+
+    /** @var list<string> those the person keeps, as source:project */
+    private array $keep = [];
+
     /** @var list<array<string, mixed>> */
     private readonly array $files;
 
@@ -44,10 +53,17 @@ final class Planner
 
     /**
      * @param  list<array{source: string, project: string, version?: string|null, type: string}>  $wanted
+     * @param  list<string>  $keep  mods only players need that are wanted all the same, as source:project
      * @return array{items: list<array<string, mixed>>, offers: list<array<string, mixed>>, remarks: list<array<string, mixed>>, size: int, key: string}
      */
-    public function plan(array $wanted): array
+    public function plan(array $wanted, array $keep = []): array
     {
+        $this->keep = $keep;
+        foreach ($wanted as $one) {
+            if ($one['again'] ?? false) {
+                $this->again[] = $one['source'].':'.$one['project'];
+            }
+        }
         foreach ($wanted as $one) {
             $this->add($one['source'], $one['project'], $one['version'] ?? null, $one['type'], null, 0);
         }
@@ -65,7 +81,7 @@ final class Planner
             throw new Trouble('limit', ['count' => $most]);
         }
 
-        return ['items' => $items, 'offers' => $this->offers, 'remarks' => $this->remarks, 'size' => array_sum(array_map(fn (array $item): int => $item['does'] === 'same' ? 0 : $item['file']['size'], $items)),
+        return ['items' => $items, 'offers' => $this->offers, 'remarks' => $this->remarks, 'only' => $this->only, 'size' => array_sum(array_map(fn (array $item): int => $item['does'] === 'same' ? 0 : $item['file']['size'], $items)),
             'key' => hash('sha256', (string) json_encode(array_map(fn (array $item): array => [$item['source'], $item['project'], $item['version'], $item['path'], $item['does'], $item['there'], $item['old']], $items)))];
     }
 
@@ -96,6 +112,13 @@ final class Planner
         $here = $this->here[$key] ?? null;
         if ($for !== null && $here !== null && ! $here['off']) {
             return; // needed and already there: whether it gets updated is a decision of its own
+        }
+        // What is on the server already, or what another mod cannot do without, is not questioned.
+        if ($for === null && $here === null && $type === 'mod' && ($about['players'] ?? false)) {
+            $this->only[] = ['key' => $key, 'title' => $about['title']];
+            if (! in_array($key, $this->keep, true)) {
+                return;
+            }
         }
         if ($version === null) {
             $best = Shelf::best($from->versions($about['id'], $this->setup, $type, true));
@@ -162,9 +185,9 @@ final class Planner
         $path = $this->setup->folderFor($type)."/$name";
         if ($here !== null) {
             $same = $here['origin']['version'] === $picked['id'];
-            $keep = $same && ! $here['off'];
+            $keep = $same && ! $here['off'] && ! in_array($about['source'].':'.$about['id'], $this->again, true);
 
-            return ['path' => $keep ? $here['path'] : $path, 'does' => $keep ? 'same' : ($same ? 'install' : 'update'), 'was' => $here['origin']['number'], 'older' => ! $same && self::isOlder($picked['date'], $here['origin']['date'] ?? ''), 'old' => $keep ? [] : [$here['path']], 'there' => $here['path'] !== $path && $this->node->stat($path) !== null ? $name : null] + $item;
+            return ['path' => $keep ? $here['path'] : $path, 'does' => $keep ? 'same' : ($same && $here['off'] ? 'install' : 'update'), 'was' => $here['origin']['number'], 'older' => ! $same && self::isOlder($picked['date'], $here['origin']['date'] ?? ''), 'old' => $keep ? [] : [$here['path']], 'there' => $here['path'] !== $path && $this->node->stat($path) !== null ? $name : null] + $item;
         }
         $twin = array_find($this->files, fn (array $one): bool => $one['path'] !== $path && $one['origin'] === null && $one['type'] === $type && Names::stem($one['name']) === Names::stem($name));
         if ($twin !== null) {

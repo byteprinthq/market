@@ -11,7 +11,7 @@ const GB = (mb: number) => Math.round((mb / 1024) * 10) / 10;
 
 /** The one summary before a pack goes on a server. Nothing has happened until its button is pressed. */
 export function PackReview({ change, start, onClose, onDrop }: { change: Change; start: Start; onClose: () => void; onDrop: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const api = useApi();
     const format = useFormat();
     const review = change.about.review!;
@@ -20,6 +20,9 @@ export function PackReview({ change, start, onClose, onDrop }: { change: Change;
     const [aside, setAside] = useState(!review.from);
     const [backup, setBackup] = useState(start.can.backup);
     const [run, setRun] = useState(true);
+    const [clean, setClean] = useState(false);
+    const [guard, setGuard] = useState(false);
+    const [keep, setKeep] = useState<string[]>([]);
     const [theirs, setTheirs] = useState(false);
     const [unfit, setUnfit] = useState(false);
     const [tight, setTight] = useState(false);
@@ -36,7 +39,7 @@ export function PackReview({ change, start, onClose, onDrop }: { change: Change;
 
     return (
         <Dialog open onClose={onClose} title={t(review.from ? 'pack.title_update' : 'pack.title', { name: change.about.title })} description={t('pack.text')}>
-            <div ref={mark} className='market-plan market-pack'>
+            <div ref={mark} dir={dir} className='market-plan market-pack'>
                 {(versions.data?.versions.length ?? 0) > 1 && (
                     <div className='market-pack-version'>
                         <span className='market-pack-label'>{t('pack.version')}</span>
@@ -113,13 +116,15 @@ export function PackReview({ change, start, onClose, onDrop }: { change: Change;
                                 <legend className='market-hidden'>{t('pack.choices')}</legend>
                                 {start.can.backup && <Backup why={plan.no_backup} on={backup} set={setBackup} />}
                                 {starts && <Choice on={run} set={setRun} words={t('pack.start')} />}
-                                {review.mine.length > 0 && (
+                                {starts && run && start.can.restart && <Choice on={guard} set={setGuard} words={t('guard.pack')} />}
+                                <Choice on={clean} set={setClean} words={t('pack.clean')} />
+                                {!clean && review.mine.length > 0 && (
                                     <>
                                         <Choice on={!theirs} set={(on) => setTheirs(!on)} words={t('pack.mine', { count: review.mine.length })} />
                                         <Names title={t('pack.mine_which')} names={review.mine} />
                                     </>
                                 )}
-                                {review.others > 0 && !plan.folders.includes('mods') && (
+                                {!clean && review.others > 0 && !plan.folders.includes('mods') && (
                                     <>
                                         <Choice on={aside} set={setAside} words={t('pack.aside', { count: review.others })} />
                                         <Names title={t('pack.aside_which')} names={review.other_names} />
@@ -143,6 +148,15 @@ export function PackReview({ change, start, onClose, onDrop }: { change: Change;
                             <dl className='market-pack-facts'>
                                 <Line name={t('pack.comes')}>
                                     {t('pack.comes_text', { mods: review.mods, count: review.files + review.extras, size: format.size(review.size) })}
+                                    {(review.only?.length ?? 0) > 0 && (
+                                        <details className='market-list'>
+                                            <summary>{t('only.count', { count: review.only!.length })}</summary>
+                                            <p className='market-quiet'>{t('only.text')}</p>
+                                            {review.only!.map((one) => (
+                                                <Choice key={one.sum} on={keep.includes(one.sum)} set={(on) => setKeep(on ? [...keep, one.sum] : keep.filter((sum) => sum !== one.sum))} words={one.name} />
+                                            ))}
+                                        </details>
+                                    )}
                                     {review.skipped > 0 && <Names title={t('pack.skipped', { count: review.skipped })} names={review.skipped_names} />}
                                     {review.contents.length > 0 && <Names title={t('pack.contents', { count: review.contents.length })} names={review.contents.map((one) => one.title)} />}
                                     {review.replaces.length > 0 && <Names title={t('pack.replaces_count', { count: review.replaced })} names={review.replaces} />}
@@ -169,7 +183,7 @@ export function PackReview({ change, start, onClose, onDrop }: { change: Change;
                 >
                     {t('pack.drop')}
                 </Button>
-                <Button isLoading={go.isPending} disabled={!ready || go.isPending || dropping || other.isPending} onClick={() => go.mutate({ aside, backup: backup && !plan?.no_backup, start: run && starts, theirs, world, unfit, tight })}>
+                <Button isLoading={go.isPending} disabled={!ready || go.isPending || dropping || other.isPending} onClick={() => go.mutate({ aside, backup: backup && !plan?.no_backup, start: run && starts, theirs, world, unfit, tight, clean, guard: guard && run && starts, keep })}>
                     {t(review.from ? 'update' : 'install')}
                 </Button>
             </Dialog.Footer>
@@ -292,7 +306,7 @@ export function PackHere({ pack, start }: { pack: OnServer; start: Start }) {
 }
 
 function TakeOff({ start, onClose }: { start: Start; onClose: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const [software, setSoftware] = useState(true);
     const [backup, setBackup] = useState(start.can.backup);
     const [run, setRun] = useState(true);
@@ -304,7 +318,7 @@ function TakeOff({ start, onClose }: { start: Start; onClose: () => void }) {
 
     return (
         <Dialog open onClose={onClose} title={t('remove_title', { name: plan.data?.title ?? t('kinds.modpack') })} description={t('out.text')}>
-            <div ref={mark} className='market-plan market-pack'>
+            <div ref={mark} dir={dir} className='market-plan market-pack'>
                 {plan.isPending ? (
                     <Waiting rows={3} />
                 ) : plan.error ? (

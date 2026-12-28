@@ -2,6 +2,7 @@ import { Badge, Button, Input, NamedIcon, Select, Switch } from '@pterodactyl/sd
 import { useEffect, useState } from 'react';
 import { useAsk, usePlace, type Filters, type Found, type Hit, type Kind, type Place, type Start } from './api';
 import { VersionsLink } from './Page';
+import { Basket, Collect } from './basket';
 import { Install } from './Plan';
 import { Dot, Nothing, Out, Picture, Problem, Segments, useFormat, Waiting } from './parts';
 import { useWords } from './words';
@@ -25,12 +26,15 @@ export default function Browse({ start }: { start: Start }) {
     const [text, setText] = useState(place.q ?? '');
     const page = place.page ?? 1;
     const pack = type === 'modpack';
-    const games = useAsk<{ games: string[] }>('/games', undefined, { stale: 3_600_000, enabled: pack });
+    // The filters of its own version and software are only of use once the list is not narrowed down to this server.
+    const wide = pack || (!!place.all && ['modrinth', 'curseforge'].includes(source));
+    const loads = pack || type === 'mod';
+    const games = useAsk<{ games: string[] }>('/games', undefined, { stale: 3_600_000, enabled: wide });
     const left = start.left.filter((one) => (one.why === 'software' ? type === 'plugin' : pack || type === 'mod'));
     const filters = useAsk<Filters>('/filters', { source, type }, { stale: 3_600_000 });
     const sorts = start.sources.find((one) => one.id === source)?.sorts ?? [];
     const sort = place.sort && sorts.includes(place.sort) ? place.sort : (sorts[0] ?? 'relevance');
-    const found = useAsk<Found>('/search', { source, type, q: place.q ?? '', sort, tag: place.tag ?? '', game: pack ? (place.game ?? '') : '', loader: pack ? (place.loader ?? '') : '', fitting: pack || place.all ? 0 : 1, page }, { keep: true, stale: 300_000 });
+    const found = useAsk<Found>('/search', { source, type, q: place.q ?? '', sort, tag: place.tag ?? '', game: wide ? (place.game ?? '') : '', loader: wide && loads ? (place.loader ?? '') : '', fitting: pack || place.all ? 0 : 1, both: place.both && type === 'mod' ? 1 : 0, page }, { keep: true, stale: 300_000 });
     const types = start.setup.types.filter((one) => start.sources.some((from) => from.types.includes(one)));
     const sources = start.sources.filter((one) => one.types.includes(type));
 
@@ -45,6 +49,7 @@ export default function Browse({ start }: { start: Start }) {
 
     return (
         <section className='market-browse'>
+            <Basket />
             {start.up_to > 0 && <p className='market-up-to market-quiet'>{t('up_to', { mb: start.up_to })}</p>}
             {barred.length > 0 && <p className='market-barred market-quiet'>{t('barred', { names: new Intl.ListFormat(locale, { type: 'unit' }).format(barred) })}</p>}
             <form
@@ -72,16 +77,17 @@ export default function Browse({ start }: { start: Start }) {
                             <Select value={sort} onChange={(value) => go({ ...place, sort: String(value), page: undefined })} options={sorts.map((value) => ({ value, label: t(`sorts.${value}`) }))} />
                         </div>
                     )}
-                    {pack && (
+                    {wide && (
                         <>
                             <div className='market-pick'>
                                 <Select value={place.game ?? ''} onChange={(value) => go({ ...place, type, game: String(value), page: undefined })} options={[{ value: '', label: t('pack.all_games') }, ...(games.data?.games ?? (place.game ? [place.game] : [])).map((value) => ({ value, label: value }))]} />
                             </div>
-                            <div className='market-pick'>
+                            {loads && <div className='market-pick'>
                                 <Select value={place.loader ?? ''} onChange={(value) => go({ ...place, type, loader: String(value), page: undefined })} options={[{ value: '', label: t('pack.all_loaders') }, ...['fabric', 'forge', 'neoforge', 'quilt'].map((value) => ({ value, label: start.software[value] ?? value }))]} />
-                            </div>
+                            </div>}
                         </>
                     )}
+                    {type === 'mod' && source === 'modrinth' && <Switch checked={!!place.both} onChange={(on) => go({ ...place, both: on, page: undefined })} label={t('only.show')} />}
                     {!pack && start.setup.loads.includes(type) && !['umod', 'thunderstore', 'spiget'].includes(source) && <Switch checked={!place.all} onChange={(on) => go({ ...place, all: !on, page: undefined })} label={t('only_fitting')} />}
                 </div>
             </div>
@@ -191,7 +197,12 @@ function Card({ hit, may, pack, onOpen }: { hit: Hit; may: boolean; pack: boolea
                 ) : hit.away ? (
                     hit.link && <Out href={hit.link}>{t('to_page')}</Out>
                 ) : (
-                    may && <Install one={{ source: hit.source, project: hit.id, type: hit.type }} name={hit.title} small />
+                    may && (
+                        <span className='market-hit-pair'>
+                            <Collect one={{ source: hit.source, project: hit.id, type: hit.type }} name={hit.title} />
+                            <Install one={{ source: hit.source, project: hit.id, type: hit.type }} name={hit.title} small />
+                        </span>
+                    )
                 )}
             </div>
         </li>

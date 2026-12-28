@@ -56,4 +56,16 @@ return [
         'label' => 'Blocked projects',
         'help' => 'A link to the project page, or its name in the address. Nobody can find or install these.',
     ],
+    'tags' => [
+        'label' => 'List of mods only players need',
+        'help' => 'Corrects wrong marks of some mods, so that they are left out on servers. Asks pyrohost.github.io once a day.',
+    ],
+    'merge' => [
+        'label' => 'Put resource packs together',
+        'help' => 'Several resource packs become one file. The games of the players fetch it from this panel, so it has to be reachable for them.',
+    ],
+    'merge_mb' => [
+        'label' => 'Resource packs put together: largest in MB',
+        'help' => 'What all packs of one server may weigh together. The game takes no more than 250.',
+    ],
 ];

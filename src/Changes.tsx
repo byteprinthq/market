@@ -2,12 +2,16 @@ import { Button } from '@pterodactyl/sdk';
 import { deed, isBusy, useAsk, useStartChange, type Change } from './api';
 import { counted, Dot, Nothing, Problem, useFormat, useTrouble, Waiting } from './parts';
 import { Kept } from './Kept';
+import { Fell, useAskCurrent } from './Running';
 import { Undo } from './Undo';
 import { useWords } from './words';
 
-export default function Changes() {
+export default function Changes({ running }: { running: string | null }) {
     const { t } = useWords();
     const found = useAsk<{ changes: Change[] }>('/changes', undefined, { stale: 0, every: (data) => (data?.changes.some(isBusy) ? 2500 : false) });
+
+    // What stands above the tabs' content right now is not said a second time in the list.
+    const above = useAskCurrent(running);
 
     if (found.isPending) return <Waiting rows={5} />;
     if (found.error) return <Problem error={found.error} again={() => void found.refetch()} />;
@@ -18,7 +22,7 @@ export default function Changes() {
                 <Nothing title={t('no_changes')} text={t('no_changes_yet')} />
             ) : (
                 <ul className='market-changes'>
-                    {found.data.changes.map((change) => (
+                    {found.data.changes.filter((change) => change.id !== above).map((change) => (
                         <Row key={change.id} change={change} />
                     ))}
                 </ul>
@@ -61,6 +65,7 @@ function Row({ change }: { change: Change }) {
                         </ul>
                     </details>
                 )}
+                <Fell change={change} />
                 {change.trouble && <p className='market-error'>{t(`trouble.${change.trouble.why}`, counted(change.trouble.values))}</p>}
                 {stuck && <p className='market-quiet'>{stuck}</p>}
                 {act.error && (

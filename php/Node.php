@@ -195,6 +195,12 @@ final class Node
         $this->ask(fn () => app(SendsServerPower::class)->send($this->server, $signal));
     }
 
+    /** The last lines of the console. @return list<string> */
+    public function logs(int $lines): array
+    {
+        return $this->ask(fn (): array => Daemon::server($this->server)->logs($lines));
+    }
+
     public static function parent(string $path): string
     {
         $folder = dirname(trim($path, '/'));

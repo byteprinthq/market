@@ -20,5 +20,7 @@ return [
         'addons' => 'Instaló add-ons con Market: :names',
         'addon-set' => 'Cambió los add-ons del mundo :names con Market',
         'addon-remove' => 'Quitó add-ons con Market: :names',
+        'stack' => 'Unió paquetes de recursos con Market: :names',
+        'fell' => 'Market deshizo un cambio solo porque el servidor no arrancaba con él: :names',
     ],
 ];

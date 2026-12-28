@@ -100,9 +100,9 @@ $change = (new Market\Change)->forceFill(['about' => ['project' => 'T', 'source'
 $review = Market\Pack::open($path)->review($change, Setup::of($server, new Node($server)), new Node($server));
 unlink($path);
 $asked++;
-if ([$review['players'], $review['skipped_names'], $review['files']] !== [[str_repeat('a', 40), str_repeat('c', 40)], ['view.jar'], 1]) {
+if ([$review['players'], array_column($review['only'], 'name'), $review['files']] !== [[str_repeat('a', 40), str_repeat('c', 40)], ['V'], 1]) {
     $wrong++;
-    echo 'WRONG a pack with pictures only players need: ', json_encode([$review['players'], $review['skipped_names'], $review['files']]), "\n";
+    echo 'WRONG a pack with pictures only players need: ', json_encode([$review['players'], array_column($review['only'], 'name'), $review['files']]), "\n";
 }
 
 // A server that wrote down its crash and hangs. Two reports lie there: with one before, this start fell; with two, it is only slow.

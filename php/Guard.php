@@ -20,7 +20,7 @@ final class Guard
     ];
 
     /** Which right a change needs, to take it back or to go on with it. */
-    private const array KINDS = ['install' => 'install', 'update' => 'install', 'remove' => 'manage', 'switch' => 'manage', 'pack' => 'packs', 'crossplay' => 'crossplay', 'uncross' => 'crossplay', 'addons' => 'install', 'addon_set' => 'manage', 'addon_remove' => 'manage', 'unpack' => 'packs'];
+    private const array KINDS = ['install' => 'install', 'update' => 'install', 'remove' => 'manage', 'switch' => 'manage', 'pack' => 'packs', 'crossplay' => 'crossplay', 'uncross' => 'crossplay', 'stack' => 'install', 'addons' => 'install', 'addon_set' => 'manage', 'addon_remove' => 'manage', 'unpack' => 'packs'];
 
     public static function can(Request $request, Server $server, string $what): bool
     {

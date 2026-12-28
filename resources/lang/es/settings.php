@@ -56,4 +56,16 @@ return [
         'label' => 'Proyectos bloqueados',
         'help' => 'Un enlace a la página del proyecto o su nombre en la dirección. Nadie puede encontrarlos ni instalarlos.',
     ],
+    'tags' => [
+        'label' => 'Lista de mods que solo necesitan los jugadores',
+        'help' => 'Corrige las indicaciones erróneas de algunos mods para que se dejen fuera en los servidores. Consulta pyrohost.github.io una vez al día.',
+    ],
+    'merge' => [
+        'label' => 'Combinar paquetes de recursos',
+        'help' => 'Varios paquetes de recursos se convierten en un solo archivo. Los juegos de los jugadores lo descargan de este panel, así que debe ser accesible para ellos.',
+    ],
+    'merge_mb' => [
+        'label' => 'Paquetes de recursos combinados: máximo en MB',
+        'help' => 'Lo que pueden pesar juntos todos los paquetes de un servidor. El juego no acepta más de 250.',
+    ],
 ];

@@ -153,7 +153,7 @@ function Here({ state, onSet, onOff }: { state: CrossplayState; onSet: () => voi
 }
 
 function Set({ state, onClose }: { state: CrossplayState; onClose: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const { on, ports, files } = state;
     const free = state.new === null;
     // The port it has, the one somebody used for this before, a new one, and only then one that may belong to something else.
@@ -167,7 +167,7 @@ function Set({ state, onClose }: { state: CrossplayState; onClose: () => void })
 
     return (
         <Dialog open onClose={onClose} title={t(on ? 'cross.change_title' : 'cross.set')} description={t('cross.set_text')}>
-            <div ref={mark} className='market-plan'>
+            <div ref={mark} dir={dir} className='market-plan'>
                 <ul className='market-plan-items'>
                     {files.map((file) => (
                         <li key={file.role} className='market-plan-item market-cross-item'>
@@ -220,7 +220,7 @@ function Set({ state, onClose }: { state: CrossplayState; onClose: () => void })
 }
 
 function Off({ state, onClose }: { state: CrossplayState; onClose: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const others = state.on!.files.filter((file) => ['via', 'fabric-api'].includes(file.role) && file.here);
     const [keep, setKeep] = useState<string[]>(others.filter((file) => file.role === 'fabric-api').map((file) => file.role));
     const may = state.can.start;
@@ -230,7 +230,7 @@ function Off({ state, onClose }: { state: CrossplayState; onClose: () => void })
 
     return (
         <Dialog open onClose={onClose} title={t('cross.off_title')} description={t('cross.off_say')}>
-            <div ref={mark} className='market-plan'>
+            <div ref={mark} dir={dir} className='market-plan'>
                 {blocked && (
                     <p className='market-unfit'>
                         <Dot tone='bad' /> {t('pack.rights', { names: t('rights.control_stop') })}

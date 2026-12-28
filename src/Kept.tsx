@@ -58,14 +58,14 @@ export function Kept() {
 }
 
 function Ask({ one, onClose }: { one: KeptFolder; onClose: (gone: boolean) => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const format = useFormat();
     const api = useApi();
     const go = useMutation({ mutationFn: () => api.send('delete', '/kept', { name: one.name }), onSuccess: () => onClose(true) });
 
     return (
         <Dialog open onClose={() => onClose(false)} title={t('kept.ask', { name: one.name })} description={one.size === null ? t('kept.ask_text') : t('kept.ask_size', { size: format.size(one.size) })}>
-            <div ref={mark} className='market-plan'>
+            <div ref={mark} dir={dir} className='market-plan'>
                 {one.needed && (
                     <p className='market-unfit'>
                         <Dot tone='bad' /> {t('kept.ask_needed')}

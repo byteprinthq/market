@@ -9,6 +9,7 @@ use Market\Names;
 use Market\Pack;
 use Market\Setup;
 use Market\Shelf;
+use Market\Tags;
 use Market\Trouble;
 use Pterodactyl\Facades\Extensions;
 
@@ -47,8 +48,8 @@ final class CurseForge implements Source
         $answer = $this->ask('/mods/search', [
             'gameId' => 432, 'classId' => self::SECTIONS[$type] ?? 6, 'searchFilter' => $want['q'], 'pageSize' => 20, 'index' => ($want['page'] - 1) * 20, 'sortOrder' => 'desc',
             'sortField' => ['downloads' => 6, 'updated' => 3, 'newest' => 11][$want['sort']] ?? 2,
-            'gameVersion' => $type === 'modpack' ? $want['game'] ?? '' : ($want['fitting'] ? $setup->game : null),
-            'modLoaderType' => $type === 'modpack' ? self::LOADERS[$want['loader'] ?? ''] ?? null : ($want['fitting'] && $type === 'mod' ? $this->loader($setup) : null),
+            'gameVersion' => $want['fitting'] ? $setup->game : ($want['game'] ?? ''),
+            'modLoaderType' => $want['fitting'] ? ($type === 'mod' ? $this->loader($setup) : null) : self::LOADERS[$want['loader'] ?? ''] ?? null,
         ], 5, Sources::keep($want));
         $total = (int) ($answer['pagination']['totalCount'] ?? 0);
 
@@ -60,7 +61,7 @@ final class CurseForge implements Source
         $one = $this->ask('/mods/'.$this->number($id), minutes: 15)['data'];
 
         return [
-            ...$this->hit($one, array_search($one['classId'] ?? 6, self::SECTIONS, true) ?: 'mod'), 'loaders' => [],
+            ...$this->hit($one, array_search($one['classId'] ?? 6, self::SECTIONS, true) ?: 'mod'), 'loaders' => [], 'players' => Tags::players('curseforge', $id, ''),
             'body' => ['kind' => 'html', 'text' => (string) ($this->ask("/mods/$id/description", minutes: 60)['data'] ?? '')],
             'licence' => ['name' => '', 'link' => $one['links']['websiteUrl'] ?? null],
             'links' => array_filter(['source' => $one['links']['sourceUrl'] ?? null, 'issues' => $one['links']['issuesUrl'] ?? null, 'wiki' => $one['links']['wikiUrl'] ?? null]),
@@ -131,7 +132,7 @@ final class CurseForge implements Source
                 } elseif ($file['size'] > Shelf::limit()) {
                     throw new Trouble('large', ['name' => $name]);
                 } else {
-                    $files[] = ['path' => "mods/$name", 'url' => $file['url'], 'size' => $file['size'], 'sums' => $file['sums'], 'project' => (string) $project];
+                    $files[] = ['path' => "mods/$name", 'url' => $file['url'], 'size' => $file['size'], 'sums' => $file['sums'], 'project' => (string) $project, 'players' => Tags::players('curseforge', (string) $project, '')];
                 }
             }
         }

@@ -23,7 +23,7 @@ function find(texts: Texts, key: string): string | undefined {
 }
 
 /** Text for people never stands in the code. */
-export function useWords(): { t: Say; silent: boolean; locale: string } {
+export function useWords(): { t: Say; silent: boolean; locale: string; dir: 'rtl' | undefined } {
     const locale = useCurrentUser().language || 'en';
     const language = known(locale);
     // Only for somebody who changes the language while the panel is open; the first one is there already.
@@ -38,7 +38,11 @@ export function useWords(): { t: Say; silent: boolean; locale: string } {
     });
     // Languages count differently: "busy_few" is taken for 3 where the language has such a form.
     const pick = (key: string, count: unknown) => (typeof count === 'number' ? find(data!, `${key}_${new Intl.PluralRules(locale).select(count)}`) : undefined) ?? find(data!, key);
-    const t: Say = (key, values = {}) => (data ? (pick(key, values.count) ?? key).replace(/\{\{([\w.-]+)\}\}/g, (all, name: string) => String(values[name] ?? all)) : '');
+    // The panel itself always reads from left to right, so the page says how its own words run.
+    const dir = language === 'ar' ? 'rtl' : undefined;
+    // Names, versions and folders keep their own direction inside an Arabic sentence.
+    const put = (value: string | number) => (dir && typeof value === 'string' ? `\u2068${value}\u2069` : String(value));
+    const t: Say = (key, values = {}) => (data ? (pick(key, values.count) ?? key).replace(/\{\{([\w.-]+)\}\}/g, (all, name: string) => (values[name] === undefined ? all : put(values[name]!))) : '');
 
-    return { t, silent: !data, locale };
+    return { t, silent: !data, locale, dir };
 }

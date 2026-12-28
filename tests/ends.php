@@ -114,25 +114,25 @@ $read = function (array $files, int $extras = 0) use ($make, $server, $node, $se
     $put = array_column(array_filter($steps, fn (array $step): bool => $step['act'] === 'put'), 'path');
     sort($put);
 
-    return [$put, $review['skipped_names'], $review['files'], count($steps), array_column($review['contents'], 'title')];
+    return [$put, [...$review['skipped_names'], ...array_column($review['only'], 'name')], $review['files'], count($steps), array_column($review['contents'], 'title')];
 };
 
 $world = $mod('view', 'unsupported') + $mod('pictures', 'unsupported') + $mod('light', 'unsupported') + $mod('game', 'required');
-$is('files outside of mods', [['mods/game.jar', 'resourcepacks/pictures.zip', 'shaderpacks/light.zip'], ['view.jar'], 3, 5, ['game', 'light', 'pictures']],
+$is('files outside of mods', [['mods/game.jar', 'resourcepacks/pictures.zip', 'shaderpacks/light.zip'], ['view'], 3, 5, ['game', 'light', 'pictures']],
     $read([$file('view'), $file('pictures', 'resourcepacks/pictures.zip'), $file('light', 'shaderpacks/light.zip'), $file('game')]));
 $is('only files outside of mods', [['resourcepacks/pictures.zip'], [], 1, 3, ['pictures']], $read([$file('pictures', 'resourcepacks/pictures.zip')]));
-$is('one file in and outside of mods', [['resourcepacks/view.jar'], ['view.jar'], 1, 3, ['view']], $read([$file('view'), $file('view', 'resourcepacks/view.jar')]));
+$is('one file in and outside of mods', [['resourcepacks/view.jar'], ['view'], 1, 3, ['view']], $read([$file('view'), $file('view', 'resourcepacks/view.jar')]));
 
 $world = $mod('self', 'required', ['self']) + $mod('alone', 'unsupported', ['alone']);
-$is('mods that need themselves', [['mods/self.jar'], ['alone.jar'], 1, 3, ['self']], $read([$file('self'), $file('alone')]));
+$is('mods that need themselves', [['mods/self.jar'], ['alone'], 1, 3, ['self']], $read([$file('self'), $file('alone')]));
 $world = $mod('one', 'unsupported', ['two']) + $mod('two', 'unsupported', ['one']) + $mod('left', 'required', ['right']) + $mod('right', 'unsupported', ['left']);
-$is('two that need each other', [['mods/left.jar', 'mods/right.jar'], ['one.jar', 'two.jar'], 2, 4, ['left', 'right']], $read([$file('one'), $file('two'), $file('left'), $file('right')]));
+$is('two that need each other', [['mods/left.jar', 'mods/right.jar'], ['one', 'two'], 2, 4, ['left', 'right']], $read([$file('one'), $file('two'), $file('left'), $file('right')]));
 $world = $mod('a', 'required', ['b']) + $mod('b', 'unsupported', ['c']) + $mod('c', 'unsupported', ['a', 'gone', 'gone']);
 $is('three in a ring, and one that is nowhere', [['mods/a.jar', 'mods/b.jar', 'mods/c.jar'], [], 3, 5, ['a', 'b', 'c']], $read([$file('a'), $file('b'), $file('c')]));
 
 $world = $mod('game', 'required') + $mod('view', 'unsupported');
 $is('a file listed twice', [['mods/GAME.jar'], [], 1, 3, ['game']], $read([$file('game'), $file('game'), $file('game', 'mods/GAME.jar')]));
-$is('a file for players listed twice', [[], ['view.jar', 'other.jar'], 0, 2, []], $read([$file('view'), $file('view'), $file('view', 'mods/other.jar')]));
+$is('a file for players listed twice', [[], ['view'], 0, 2, []], $read([$file('view'), $file('view'), $file('view', 'mods/other.jar')]));
 $is('one file under two names', [['mods/game.jar', 'mods/other.jar'], [], 2, 4, ['game']], $read([$file('game'), $file('game', 'mods/other.jar')]));
 $is('CurseForge names a file twice', [['path' => 'mods/A.jar', 'n' => 2], ['path' => 'mods/b.jar', 'n' => 3]], Pack::once([['path' => 'mods/a.jar', 'n' => 1], ['path' => 'mods/A.jar', 'n' => 2], ['path' => 'mods/b.jar', 'n' => 3]]));
 $is('an empty pack', [[], [], 0, 2, []], $read([]));

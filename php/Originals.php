@@ -14,7 +14,7 @@ final class Originals
 
     public static function folder(): string
     {
-        File::ensureDirectoryExists($folder = storage_path('app/private/market/pictures'), 0770);
+        $folder = Place::folder('pictures');
 
         return $folder;
     }

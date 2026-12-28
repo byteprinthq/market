@@ -18,7 +18,7 @@ use Pterodactyl\Models\Server;
 final class BrowseController
 {
     /** What a list can be asked for, besides source and kind. */
-    private const array WANTED = ['q' => ['nullable', 'string', 'max:100'], 'sort' => ['nullable', 'string', 'in:relevance,downloads,followers,updated,newest'], 'game' => ['nullable', 'string', 'regex:/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/D'], 'loader' => ['nullable', 'string', 'in:fabric,forge,neoforge,quilt'], 'tag' => ['nullable', 'string', 'regex:/^[a-z0-9_+-]{1,40}$/D'], 'fitting' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1', 'max:500']];
+    private const array WANTED = ['q' => ['nullable', 'string', 'max:100'], 'sort' => ['nullable', 'string', 'in:relevance,downloads,followers,updated,newest'], 'game' => ['nullable', 'string', 'regex:/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/D'], 'loader' => ['nullable', 'string', 'in:fabric,forge,neoforge,quilt'], 'tag' => ['nullable', 'string', 'regex:/^[a-z0-9_+-]{1,40}$/D'], 'fitting' => ['nullable', 'boolean'], 'both' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1', 'max:500']];
 
     /** Asked by the menu of every server, so it neither asks the node nor anybody else. */
     public function here(Request $request, Server $server): JsonResponse
@@ -43,7 +43,7 @@ final class BrowseController
             ],
             'setup' => ['types' => array_values(array_intersect($setup->types(), Limits::kinds($server)))] + $setup->toArray(), 'sources' => $offered, 'left' => Sources::left($setup),
             'up_to' => Limits::mb($server),
-            'can' => array_combine($all = ['install', 'manage', 'packs', 'crossplay'], array_map(fn (string $what): bool => Guard::can($request, $server, $what), $all)) + ['backup' => $request->user()->can('backup.create', $server) && $server->backup_limit > 0],
+            'can' => array_combine($all = ['install', 'manage', 'packs', 'crossplay'], array_map(fn (string $what): bool => Guard::can($request, $server, $what), $all)) + ['restart' => $request->user()->can('control.start', $server) && $request->user()->can('control.stop', $server), 'backup' => $request->user()->can('backup.create', $server) && $server->backup_limit > 0],
             // Which tabs there are besides the lists: crossplay stays where it was put, also when the plan leaves it out by now.
             'crossplay' => Geyser::platform($setup->software) !== null && (in_array('crossplay', Limits::kinds($server), true) || Crossplay::of($server) !== null),
             'change' => $running?->uuid,
@@ -125,7 +125,7 @@ final class BrowseController
         if ($type === null || $one === null) {
             return null;
         }
-        $ask = ['source' => $one['id'], 'type' => $type, 'q' => $want['q'] ?? '', 'sort' => in_array($want['sort'] ?? '', $one['sorts'], true) ? $want['sort'] : $one['sorts'][0], 'tag' => $want['tag'] ?? '', 'game' => $type === 'modpack' ? $want['game'] ?? '' : '', 'loader' => $type === 'modpack' ? $want['loader'] ?? '' : '', 'fitting' => $type === 'modpack' || ($want['all'] ?? false) ? 0 : 1, 'page' => (int) ($want['page'] ?? 1)];
+        $ask = ['source' => $one['id'], 'type' => $type, 'q' => $want['q'] ?? '', 'sort' => in_array($want['sort'] ?? '', $one['sorts'], true) ? $want['sort'] : $one['sorts'][0], 'tag' => $want['tag'] ?? '', 'game' => ($wide = $type === 'modpack' || (($want['all'] ?? false) && in_array($one['id'], ['modrinth', 'curseforge'], true))) ? $want['game'] ?? '' : '', 'loader' => $wide && in_array($type, ['modpack', 'mod'], true) ? $want['loader'] ?? '' : '', 'fitting' => $type === 'modpack' || ($want['all'] ?? false) ? 0 : 1, 'both' => ($want['both'] ?? false) && $type === 'mod' ? 1 : 0, 'page' => (int) ($want['page'] ?? 1)];
         $known = function (callable $say): ?array {
             try {
                 return Ask::gently($say, now: true);
@@ -140,7 +140,7 @@ final class BrowseController
     /** @param array<string, mixed> $want @return array<string, mixed> */
     private function found(Server $server, Setup $setup, Source $source, string $type, array $want): array
     {
-        $found = $source->search($setup, $type, ['q' => trim($want['q'] ?? ''), 'sort' => $want['sort'] ?? 'relevance', 'tag' => $want['tag'] ?? '', 'game' => $want['game'] ?? '', 'loader' => $want['loader'] ?? '', 'fitting' => $type !== 'modpack' && ($want['fitting'] ?? true), 'page' => (int) ($want['page'] ?? 1)]);
+        $found = $source->search($setup, $type, ['q' => trim($want['q'] ?? ''), 'sort' => $want['sort'] ?? 'relevance', 'tag' => $want['tag'] ?? '', 'game' => $want['game'] ?? '', 'loader' => $want['loader'] ?? '', 'fitting' => $type !== 'modpack' && ($want['fitting'] ?? true), 'both' => (bool) ($want['both'] ?? false), 'page' => (int) ($want['page'] ?? 1)]);
         $here = $this->installed($server, $setup);
 
         return [

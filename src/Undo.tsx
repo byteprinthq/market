@@ -6,7 +6,7 @@ import { useWords } from './words';
 
 /** One press for a plugin. A pack stops the server and may change its software and world, so that one asks first. */
 export function Undo({ change, isPending, onUndo }: { change: Change; isPending: boolean; onUndo: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const [asking, setAsking] = useState(false);
     const large = change.whole;
 
@@ -26,7 +26,7 @@ export function Undo({ change, isPending, onUndo }: { change: Change; isPending:
                         onUndo();
                     }}
                 >
-                    <span ref={mark} className='market-ask'>{t(['pack', 'unpack'].includes(change.kind) ? 'undo_text' : 'undo_text_short')}</span>
+                    <span ref={mark} dir={dir} className='market-ask'>{t(['pack', 'unpack'].includes(change.kind) ? 'undo_text' : 'undo_text_short')}</span>
                 </Dialog.Confirm>
             )}
         </>

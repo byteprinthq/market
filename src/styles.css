@@ -322,7 +322,15 @@
     .market-hit-act {
         position: relative;
         z-index: 1;
-        max-width: 10rem;
+        max-width: 12rem;
+    }
+    .market-hit-pair {
+        display: flex;
+        gap: 0.375rem;
+        align-items: center;
+    }
+    .market-collect[aria-pressed='true'] {
+        color: var(--primary);
     }
     .market-hit-author {
         color: var(--market-quiet);
@@ -542,6 +550,9 @@
         flex-direction: column;
         gap: 1.75rem;
     }
+    .market-group > ul {
+        gap: 0;
+    }
     .market-kept {
         display: flex;
         flex-direction: column;
@@ -640,6 +651,12 @@
         align-items: center;
         padding: 0.625rem 0.875rem;
     }
+    .market-file[data-marking='true'] {
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
+    }
+    .market-mark {
+        display: flex;
+    }
     .market-file[data-off='true'] .market-picture {
         opacity: 0.65;
     }
@@ -723,6 +740,46 @@
     }
     .market-size {
         font-variant-numeric: tabular-nums;
+    }
+    .market-layers {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+    .market-layers li {
+        display: flex;
+        gap: 0.25rem;
+        align-items: center;
+        min-height: 2.75rem;
+        border-bottom: 1px solid var(--border);
+    }
+    .market-layers li:last-child {
+        border-bottom: 0;
+    }
+    .market-layer-name {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    .market-layer-name > * {
+        display: block;
+    }
+    .market-names {
+        max-height: 14rem;
+        overflow: auto;
+        line-height: 1.7;
+    }
+    .market-said {
+        max-height: 12rem;
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 0.8125rem;
+        text-align: left;
+    }
+    .market-basket > p {
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
     .market-remarks {
         display: flex;
@@ -843,6 +900,18 @@
         align-items: center;
         min-height: 2.5rem;
         cursor: pointer;
+    }
+    .market-pack-check small {
+        display: block;
+    }
+    .market-moving {
+        padding: 0.75rem 0.875rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md, 0.4rem);
+    }
+    .market-moving > p {
+        margin-bottom: 0.5rem;
+        font-weight: 600;
     }
     .market-byhand {
         max-height: 14rem;
@@ -1088,6 +1157,9 @@
             grid-column: 1 / -1;
             max-width: none;
         }
+        .market-hit-pair > .market-install {
+            flex: 1;
+        }
         .market-hit-act > button {
             width: 100%;
             min-height: 2.5rem;
@@ -1123,6 +1195,12 @@
         }
         .market-file:has(.market-new) {
             grid-template-columns: auto minmax(0, 1fr);
+        }
+        .market-file[data-marking='true'] {
+            grid-template-columns: auto auto minmax(0, 1fr);
+        }
+        .market-file[data-marking='true'] .market-file-acts {
+            grid-column: 3;
         }
         .market-file:has(.market-new) .market-file-acts {
             grid-column: 2;
@@ -1174,31 +1252,44 @@
         }
     }
     /* Texts of the sources are mostly English: their full stops stay in place, the side stays that of the page. */
-    [dir='rtl'] .market-page :is(.market-hit-text, .market-project-title p, .market-text :is(p, li, h3, h4, h5, h6, td, th)) {
+    [dir='rtl'].market-page :is(.market-hit-text, .market-project-title p, .market-text :is(p, li, h3, h4, h5, h6, td, th)) {
         unicode-bidi: plaintext;
         text-align: right;
     }
 }
 
+[dir='rtl'].market-plan .market-offers strong + .market-quiet {
+    unicode-bidi: plaintext;
+    text-align: right;
+}
+
 /* The dialogs and select fields of the panel are made for left to right only. Not in a layer, or the panel's own rules win. */
-[dir='rtl'] [role='dialog'][data-market] {
+[role='dialog'][data-market][data-market='rtl'] {
     direction: rtl;
     text-align: right;
 }
-[dir='rtl'] [role='dialog'][data-market] :is([data-part='content'], [data-part='heading'], [data-part='title'], .market-plan, .market-form, .market-ask) {
+[role='dialog'][data-market][data-market='rtl'] :is([data-part='content'], [data-part='heading'], [data-part='title'], .market-plan, .market-form, .market-ask) {
     text-align: right;
 }
-[dir='rtl'] [role='dialog'][data-market] [data-part='title'] {
+[role='dialog'][data-market][data-market='rtl'] [data-part='title'] {
     padding-inline: 0 40px;
 }
-[dir='rtl'] [role='dialog'][data-market] [data-part='close'] {
+[role='dialog'][data-market][data-market='rtl'] [data-part='close'] {
     right: auto;
     left: 0;
 }
-[dir='rtl'] :is(.market-page, .market-plan, .market-form) [data-ui='select'][data-part='trigger'] {
+[dir='rtl']:is(.market-page, .market-plan, .market-form) [data-ui='select'][data-part='trigger'] {
     right: auto;
     left: 0;
 }
-[dir='rtl'] :is(.market-page, .market-plan, .market-form) [data-ui='select'][data-part='input'] {
+[dir='rtl']:is(.market-page, .market-plan, .market-form) [data-ui='select'][data-part='input'] {
     padding-inline: 0.75rem 2.5rem;
+}
+
+/* Something to tick has to be seen on the dark look too: the panel draws its edge nearly in the colour of the page. */
+:is(.market-page, .market-plan, .market-form) :is([role='checkbox'], input[type='checkbox']:not([role='switch'])) {
+    border: 2px solid var(--muted-foreground) !important;
+}
+:is(.market-page, .market-plan, .market-form) :is([role='checkbox'][aria-checked='true'], [role='checkbox'][data-state='checked'], input[type='checkbox']:checked:not([role='switch'])) {
+    border-color: var(--primary) !important;
 }

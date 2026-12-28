@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useApi, useAsk, useInstalled, usePlace, useRefresh, useSameServer, useStart, type Setup, type Start, type Updates } from './api';
 import Addons from './Addons';
 import Browse from './Browse';
+import Credit from './Credit';
 import Changes from './Changes';
 import Crossplay from './Crossplay';
 import Installed from './Installed';
@@ -14,7 +15,7 @@ import { mark } from './mark';
 import { useWords } from './words';
 
 export default function Page() {
-    const { t, silent } = useWords();
+    const { t, silent, dir } = useWords();
     const [place] = usePlace();
     const start = useStart();
     const [choosing, setChoosing] = useState(false);
@@ -24,7 +25,7 @@ export default function Page() {
 
     return (
         <ServerContentBlock title={t('title')}>
-            <div className='market-page'>
+            <div dir={dir} className='market-page'>
                 <PageHeading title={t('title')} description={setup ? <ServerLine setup={setup} onChange={start.data!.can.install ? () => setChoosing(true) : undefined} /> : t('about')} />
                 {start.isPending ? (
                     <Waiting />
@@ -35,7 +36,7 @@ export default function Page() {
                         <Tabs start={start.data} />
                         <Running start={start.data} />
                         {place.tab === 'changes' ? (
-                            <Changes />
+                            <Changes running={start.data.change} />
                         ) : !setup!.software ? (
                             <Nothing title={t('setup.unknown')} text={t('setup.unknown_text')}>
                                 {start.data.can.install && <Button onClick={() => setChoosing(true)}>{t('setup.choose')}</Button>}
@@ -61,6 +62,7 @@ export default function Page() {
                     </>
                 )}
             </div>
+            <Credit />
         </ServerContentBlock>
     );
 }
@@ -150,7 +152,7 @@ export function EggsLink({ none }: { none: boolean }) {
 }
 
 function Choose({ start, onClose }: { start: Start; onClose: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const api = useApi();
     const client = useQueryClient();
     const refresh = useRefresh();
@@ -180,7 +182,7 @@ function Choose({ start, onClose }: { start: Start; onClose: () => void }) {
 
     return (
         <Dialog open onClose={onClose} title={t('setup.title')} description={t('setup.text')}>
-            <div ref={mark} className='market-form'>
+            <div ref={mark} dir={dir} className='market-form'>
                 <label htmlFor='market-software'>{t('setup.software')}</label>
                 <Select id='market-software' value={software} onChange={(value) => setSoftware(String(value))} options={Object.entries(start.software).map(([value, label]) => ({ value, label }))} />
                 {java && (

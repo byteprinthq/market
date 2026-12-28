@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0
+
+- Something new can take itself back when the server does not start with it. The page says what the console said. It stays as it is when a person has done something meanwhile
+- Mods that only players need are named before the install and left out, alone and inside packs. Tick one to install it all the same. Next to the marks on Modrinth this uses the public list Bad Mod Tags, which can be switched off
+- Several resource packs become one: collect them, put them in order, and the panel hands the result to the players with its SHA-1
+- A mod for other software can bring it along, as one change with one way back. Needs Versions
+- Collect several projects and install them in one go. Mark several installed ones to switch, install again or remove them
+- Filter mods by game version and loader also where the server runs other software, and show those only players need when you ask
+- A running change can be stopped as long as nothing on the server was swapped
+- A modpack can begin clean: the mods and settings of before are put aside first
+- Versions can ask Market which plugins and mods fit a new version, and have them brought along
+- The page and its dialogs read from right to left in Arabic also without a theme that turns the panel
+- A change that has just ended is no longer shown twice under Changes
+- Packs could no longer be read when the panel's scheduler, which often runs as root, had made the folder for them first. Folders left behind that way are repaired by themselves
+- Boxes to tick can be seen well on dark looks
+- At the bottom of the page stands whose work this is
+
 ## 1.2.0
 
 - Crossplay: people with the Bedrock Edition join a Java server. Geyser and Floodgate are set up in one press on Paper, Purpur, Folia, Spigot, Velocity, Waterfall, BungeeCord, Fabric and NeoForge, with checksums, on a port of the server

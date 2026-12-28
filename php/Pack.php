@@ -298,11 +298,18 @@ final class Pack
         [$known, $projects] = $this->source !== 'modrinth' || $sums === [] || ! Sources::on('modrinth') ? [[], []] : $this->projects($sums);
         // Nobody else can start a server with them, so they leave before anything is counted.
         // What lies outside of mods, as a resource pack, stops nothing and stays.
-        $players = self::players($known, $projects);
+        $players = array_values(array_unique([...self::players($known, $projects), ...array_filter(array_map(fn (array $file): ?string => ($file['players'] ?? false) ? $file['sums']['sha1'] ?? null : null, $this->files))]));
         $pack = $this->without($players);
+        // Each by name: whoever wants one of them on the server all the same can keep it.
+        $named = [];
+        foreach ($this->files as $file) {
+            if (in_array($file['sums']['sha1'] ?? null, $players, true) && str_starts_with(strtolower($file['path']), 'mods/')) {
+                $named[$file['sums']['sha1']] = ['sum' => $file['sums']['sha1'], 'name' => $projects[$known[$file['sums']['sha1']]['project'] ?? '']['title'] ?? $this->mods[$file['project'] ?? '']['title'] ?? basename($file['path'])];
+            }
+        }
         $left = array_intersect_key($known, array_fill_keys(array_filter(array_map(fn (array $file): ?string => $file['sums']['sha1'] ?? null, $pack->files)), true));
 
-        return ['players' => $players] + $pack->summary($change, $setup, $node, array_intersect_key($projects, array_fill_keys(array_column($left, 'project'), true)));
+        return ['players' => $players, 'only' => array_values($named), 'skipped' => count($this->skipped), 'skipped_names' => array_slice($this->skipped, 0, 300)] + $pack->summary($change, $setup, $node, array_intersect_key($projects, array_fill_keys(array_column($left, 'project'), true)));
     }
 
     /** @param array<string, array<string, mixed>> $projects what Modrinth knows of the files, by project @return array<string, mixed> */

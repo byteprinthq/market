@@ -56,4 +56,16 @@ return [
         'label' => 'Projets bloqués',
         'help' => 'Un lien vers la page du projet, ou son nom dans l’adresse. Personne ne peut les trouver ni les installer.',
     ],
+    'tags' => [
+        'label' => 'Liste des mods utiles aux joueurs seulement',
+        'help' => 'Corrige les indications erronées de certains mods, afin qu\'ils soient écartés sur les serveurs. Interroge pyrohost.github.io une fois par jour.',
+    ],
+    'merge' => [
+        'label' => 'Assembler des packs de ressources',
+        'help' => 'Plusieurs packs de ressources deviennent un seul fichier. Les jeux des joueurs le récupèrent sur ce panel, qui doit donc leur être accessible.',
+    ],
+    'merge_mb' => [
+        'label' => 'Packs de ressources assemblés : maximum en Mo',
+        'help' => 'Ce que tous les packs d\'un serveur peuvent peser ensemble. Le jeu n\'accepte pas plus de 250.',
+    ],
 ];

@@ -43,6 +43,7 @@ final class MarketProvider extends ExtensionProvider
         Along::with($this->id(), fn (User $user, Server $server): array => ['here' => $here = Guard::allows($user, $server, 'view') && Setup::concerns($server), 'new' => $here ? Look::known($server) : 0]);
         if (OwnRoutes::needed($this->id())) {
             $this->registerAuthenticatedWebRoutes($this->extensionPath('routes', 'web.php'));
+            $this->registerWebRoutes($this->extensionPath('routes', 'guest.php'));
         }
         // What lies on a server must not be forgotten with the tables: the owner is told first, with the one command.
         Event::listen(ExtensionRemoving::class, function (ExtensionRemoving $event): void {
@@ -77,11 +78,14 @@ final class MarketProvider extends ExtensionProvider
             $on('spiget', 'Plugins of SpigotMC, read through api.spiget.org. No checksums; many are only links.'),
             $on('umod', 'Plugins for Rust. Asks umod.org.'),
             $on('thunderstore', 'Mods for Valheim. Asks thunderstore.io. No checksums.'),
+            Setting::make('tags', 'tags', true, ['required', 'boolean'])->label('List of mods only players need')->help('Corrects wrong marks of some mods, so that they are left out on servers. Asks pyrohost.github.io once a day.')->field('toggle')->tab('Sources'),
             Setting::make('curseforge_key', 'curseforge_key', '', ['nullable', 'string', 'max:200'])->label('CurseForge key')->help('CurseForge appears once you enter a key of your own from console.curseforge.com. Their terms apply to you.')->secret()->tab('Sources'),
             Setting::make('contact', 'contact', '', ['nullable', 'string', 'max:120', 'regex:/^[\x21-\x7e]*$/'])->label('How the sources can reach you')->help('An e-mail address or a website, sent along with every question to the sources. They like to have one before they block somebody. Empty: nothing is sent.')->tab('Sources'),
             Setting::make('eggs', 'eggs', [], ['nullable', 'array'])->label('Eggs')->help('Market is only shown on servers with these eggs. None chosen: on every server it knows something for.')->multiselect($eggs ?: [['value' => 0, 'label' => '-']])->tab('Limits'),
             Setting::make('limit', 'limit', 0, ['required', 'integer', 'min:0', 'max:5000'])->label('Most files on one server')->help('Plugins, mods and data packs together. 0: no limit. Modpacks are not counted.')->field('number')->tab('Limits'),
             Setting::make('max_mb', 'max_mb', 256, ['required', 'integer', 'min:1', 'max:1000'])->label('Largest file in MB')->help('Larger files are neither installed nor read to recognise them.')->field('number')->tab('Limits'),
+            Setting::make('merge', 'merge', true, ['required', 'boolean'])->label('Put resource packs together')->help('Several resource packs become one file. The games of the players fetch it from this panel, so it has to be reachable for them.')->field('toggle')->tab('Limits'),
+            Setting::make('merge_mb', 'merge_mb', 100, ['required', 'integer', 'min:1', 'max:250'])->label('Resource packs put together: largest in MB')->help('What all packs of one server may weigh together. The game takes no more than 250.')->field('number')->tab('Limits'),
             Setting::make('keep_days', 'keep_days', 14, ['required', 'integer', 'min:1', 'max:365'])->label('Days a change can be taken back')->help('The old files wait in the folder .market of the server and count towards its disk space.')->field('number')->tab('Limits'),
             Setting::make('look', 'look', true, ['required', 'boolean'])->label('Look for newer versions every day')->help('A small number in the menu shows how many there are. Nothing is ever updated by itself.')->field('toggle')->tab('Limits'),
             Setting::make('blocked', 'blocked', [], ['nullable', 'array'])->label('Blocked projects')->help('A link to the project page, or its name in the address. Nobody can find or install these.')->list(['string', 'max:255'], 200)->tab('Limits'),
@@ -91,10 +95,10 @@ final class MarketProvider extends ExtensionProvider
     /** Old files that still wait on servers stay there: they belong to the people who own the servers. market:tidy --all takes them away before. */
     private function forgetEverything(): void
     {
-        foreach (['market_crossplay', 'market_packs', 'market_steps', 'market_changes', 'market_files'] as $table) {
+        foreach (['market_merged', 'market_crossplay', 'market_packs', 'market_steps', 'market_changes', 'market_files'] as $table) {
             Schema::dropIfExists($table);
         }
-        DB::table('migrations')->whereIn('migration', ['2026_12_23_000000_create_market_tables', '2026_12_25_000000_create_market_packs_table', '2026_12_26_000000_create_market_crossplay_table'])->delete();
+        DB::table('migrations')->whereIn('migration', ['2026_12_23_000000_create_market_tables', '2026_12_25_000000_create_market_packs_table', '2026_12_26_000000_create_market_crossplay_table', '2026_12_27_000000_create_market_merged_table'])->delete();
         File::deleteDirectory(storage_path('app/private/market'));
     }
 }

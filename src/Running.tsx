@@ -40,7 +40,7 @@ export default function Running({ start }: { start: Start }) {
 }
 
 /** The change this page started last, or the one the server says is under way. '' when it was closed. */
-function useAskCurrent(running: string | null): string {
+export function useAskCurrent(running: string | null): string {
     const { uuid } = useApi();
     const client = useQueryClient();
     const [, again] = useState(0);
@@ -56,7 +56,7 @@ function useAskCurrent(running: string | null): string {
 }
 
 function Restart() {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const api = useApi();
     const client = useQueryClient();
     const may = useServerPermission('control.restart');
@@ -89,13 +89,33 @@ function Restart() {
                     setTimeout(() => setSent(false), 20000);
                 }}
             >
-                <span ref={mark} className='market-ask'>{t('restart_text')}</span>
+                <span ref={mark} dir={dir} className='market-ask'>{t('restart_text')}</span>
                 {power.error !== null && (
                     <span className='market-error' role='alert'>
                         {trouble(power.error)}
                     </span>
                 )}
             </Dialog.Confirm>
+        </>
+    );
+}
+
+/** What became of a change the server did not start with. */
+export function Fell({ change }: { change: Change }) {
+    const { t } = useWords();
+    const { fell, stays, said } = change.about;
+    if (!fell && !(change.status === 'failed' && change.trouble?.why === 'crashed')) return null;
+
+    return (
+        <>
+            {fell && <p>{t(change.status === 'undone' ? 'guard.back' : 'guard.going_back')}</p>}
+            {stays && <p>{t(`guard.stays_${stays}`)}</p>}
+            {(said?.length ?? 0) > 0 && (
+                <details className='market-list'>
+                    <summary>{t('guard.said')}</summary>
+                    <pre className='market-said' dir='ltr'>{said!.join('\n')}</pre>
+                </details>
+            )}
         </>
     );
 }
@@ -126,10 +146,18 @@ function Bar({ change, start, restart, onClose }: { change: Change; start: Start
                 {change.about.note && change.status === (change.about.note === 'port' ? 'undone' : 'done') && <p>{t(`pack.note_${change.about.note}`)}</p>}
                 {change.status === 'done' && change.kind === 'pack' && <ByHand files={change.about.review?.byhand} />}
                 {change.status === 'failed' && ['pack', 'unpack'].includes(change.kind) && <p className='market-quiet'>{t('pack.all_back')}</p>}
+                <Fell change={change} />
                 {change.trouble && <p className='market-error'>{t(`trouble.${change.trouble.why}`, counted(change.trouble.values))}</p>}
                 {act.error && <p className='market-error'>{trouble(act.error)}</p>}
                 {['done', 'undone'].includes(change.status) && restart && <p className='market-quiet'>{t('restart_needed')}</p>}
             </div>
+            {change.cancel && change.may && (
+                <div className='market-now-acts'>
+                    <Button size='small' isSecondary disabled={act.isPending} onClick={() => act.mutate('cancel')}>
+                        {t('stop_it')}
+                    </Button>
+                </div>
+            )}
             {!busy && (
                 <div className='market-now-acts'>
                     {change.status === 'review' && change.may && (

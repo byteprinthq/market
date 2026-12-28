@@ -57,6 +57,7 @@ final class TidyCommand extends Command
         $sent === [] ? Cache::forget(Addons::SENT) : Cache::put(Addons::SENT, $sent, 7 * 86400);
         Change::query()->where('kept', false)->whereNotIn('status', Change::BUSY)->where('updated_at', '<', now()->subDays(180))->delete();
 
+        Merged::tidy($days);
         Thumbs::tidy((bool) $this->option('all'));
         // Nothing is created here: this may run as another user than the panel, whose folder it would then be.
         $size = 0;

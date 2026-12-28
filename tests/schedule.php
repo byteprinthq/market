@@ -67,5 +67,30 @@ $is('nothing set up: no look', false, Market\LookCommand::wanted());
 DB::table('market_crossplay')->insert(['server_id' => 1]);
 $is('crossplay alone is enough', true, Market\LookCommand::wanted());
 
+// The scheduler of an ordinary panel is root, its pages are not. A folder root makes, or one left behind closed, belongs to the owner of the storage.
+if (posix_geteuid() === 0) {
+    $app->useStoragePath($store = '/tmp/market-place-'.getmypid());
+    mkdir("$store/app", 0770, true);
+    chown("$store/app", 1234);
+    chgrp("$store/app", 1235);
+    $of = fn (string $path): array => [fileowner("$store/app/$path"), filegroup("$store/app/$path")];
+    $is('the folder is made', "$store/app/private/market/packs", Market\Place::folder('packs'));
+    $is('and handed over, with those above it', [[1234, 1235], [1234, 1235], [1234, 1235]], array_map($of, ['private', 'private/market', 'private/market/packs']));
+    mkdir("$store/app/private/market/merged", 0700);
+    file_put_contents("$store/app/private/market/merged/one.zip", 'x');
+    file_put_contents("$store/outside", 'x');
+    symlink("$store/outside", "$store/app/private/market/merged/link.zip");
+    $is('one left behind belongs to root', [0, 0], $of('private/market/merged'));
+    Market\Change::waits();
+    clearstatcache();
+    $is('the next minute repairs it', [[1234, 1235], [1234, 1235]], array_map($of, ['private/market/merged', 'private/market/merged/one.zip']));
+    $is('nothing behind a link changes its owner', 0, fileowner("$store/outside"));
+    chown("$store/app/private/market/packs", 4321);
+    Market\Place::folder('packs');
+    clearstatcache();
+    $is('what belongs to somebody else stays so', 4321, $of('private/market/packs')[0]);
+    Illuminate\Support\Facades\File::deleteDirectory($store);
+}
+
 echo "$asked asked, $wrong wrong\n";
 exit($wrong ? 1 : 0);

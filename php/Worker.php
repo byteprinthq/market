@@ -91,6 +91,14 @@ final class Worker
                 'undoing' => $this->back(),
                 default => null,
             };
+            // A pack that was only read has touched nothing: stopping it means that it is gone.
+            if ($this->change->status === 'review' && $this->change->halted() !== null) {
+                @unlink($this->change->pack());
+                @unlink($this->change->side());
+                $this->change->dropSent();
+                $this->change->delete();
+                $wait = null;
+            }
         } catch (Trouble $trouble) {
             $wait = $this->stumble($trouble);
         } catch (Throwable $throwable) {
@@ -135,6 +143,9 @@ final class Worker
     /** Seconds until the next run, 0 for at once, null when it is finished. */
     private function forward(): ?int
     {
+        if ($this->halted()) {
+            return 0;
+        }
         if ($this->change->kind === 'addons' && ! $this->change->steps()->exists()) {
             $this->change->plan((new Addons($this->change->server, $this->node))->steps(AddonPack::open($this->sent(), $this->change->about['title'])->packs(), $this->change->about['agreed']));
         }
@@ -145,6 +156,9 @@ final class Worker
         $this->change->update(['status' => 'running', 'trouble' => null, 'about' => ['steps' => $this->change->about['steps'] ?? $this->change->steps()->count()] + $this->change->about]);
         while (($some = $this->change->steps()->where('done', false)->limit(20)->get())->isNotEmpty()) {
             foreach ($some as $at => $step) {
+                if ($this->halted()) {
+                    return 0;
+                }
                 if ($this->late()) {
                     $this->change->touch();
 
@@ -175,10 +189,30 @@ final class Worker
         return null;
     }
 
+    /** Has a person stopped it? Then the next run goes the way back. */
+    private function halted(): bool
+    {
+        $by = $this->change->halted();
+        if ($by === null) {
+            return false;
+        }
+        $this->change->update(['status' => 'undoing', 'tries' => 0, 'trouble' => null, 'about' => ['back_by' => $by, 'stopped' => true] + $this->change->about]);
+
+        return true;
+    }
+
+    /** Files can be put back while the server runs as long as it was not stopped for this change: then it still runs with the old ones. */
+    private function untouched(): bool
+    {
+        $stop = $this->change->steps()->where('act', 'stop')->first();
+
+        return $stop !== null && ! $stop->done && ! Cache::has("market:stopping:{$this->change->id}");
+    }
+
     private function back(): ?int
     {
         $this->hold(true);
-        if ($this->change->whole() && ! $this->offline()) {
+        if ($this->change->whole() && ! $this->untouched() && ! $this->offline()) {
             return 3;
         }
         if (! $this->settleHalf()) {
@@ -224,6 +258,9 @@ final class Worker
         $this->change->dropSent();
         Setup::forget($this->change->server);
         $this->hold(false);
+        if ($this->change->steps()->where('act', 'lines')->exists()) {
+            Merged::settle($this->change->server, new Node($this->change->server));
+        }
         if ($this->change->kind === 'unpack') {
             // With it go its older versions and packs it had replaced: none of them is there again because the newest is gone.
             $status === 'done'
@@ -232,7 +269,7 @@ final class Worker
         }
         // It ran before, so after taking everything back it runs again, unless whoever took it back may not start it.
         $by = User::query()->find($this->change->about['back_by'] ?? null);
-        if ($status === 'undone' && ($this->change->about['was_running'] ?? false) && ($by === null || $by->can('control.start', $this->change->server))) {
+        if ($status === 'undone' && ($this->change->about['was_running'] ?? false) && ! $this->untouched() && ($by === null || $by->can('control.start', $this->change->server))) {
             $this->change->about = ['started' => time()] + $this->change->about;
             rescue(fn () => $this->node->power('start'));
         }
@@ -261,6 +298,7 @@ final class Worker
             'addon' => $this->addon($step),
             'stack' => $this->stack($step),
             'level' => $this->level($step),
+            'merge' => $this->merge($step),
             default => throw new Trouble('unknown'),
         };
     }
@@ -339,6 +377,10 @@ final class Worker
     private function neverUp(): bool
     {
         $steps = $this->change->steps()->whereIn('act', ['software', 'start'])->get()->keyBy('act');
+        // It fell while it started and only hangs there: there is nothing left to save.
+        if (($this->change->about['fell'] ?? false) && isset($steps->get('start')?->data['down'])) {
+            return true;
+        }
 
         return $this->change->status === 'undoing' && ($steps->get('start')?->data['ran'] ?? null) === false
             && $steps->get('software')?->done === true && in_array($steps->get('software')->data['want']['world'] ?? null, ['along', 'fresh'], true);
@@ -447,11 +489,14 @@ final class Worker
 
                 return true;
             }
+            $mark = ($this->change->about['guard'] ?? false) ? Since::mark($this->change->server, $this->jars(...)) : null;
             if ($now['state'] === 'offline') {
                 $this->change->update(['about' => ['started' => time()] + $this->change->about]);
                 $this->node->power('start');
             }
-            $step->note(['sent' => time(), 'seen' => false, 'up' => 0, 'ran' => false, 'reports' => $this->reports(), 'fell' => null]);
+            $guard = $this->change->about['guard'] ?? false;
+            $step->note(['sent' => time(), 'seen' => false, 'up' => 0, 'ran' => false, 'reports' => $this->reports(), 'fell' => null, 'down' => null,
+                'mark' => $guard ? $mark : null, 'begun' => $guard ? Since::begun() : null]);
 
             return false;
         }
@@ -462,15 +507,20 @@ final class Worker
 
             return true;
         }
+        if (isset($step->data['down'])) {
+            return $this->fell($step);
+        }
         // Forge may write down why it gave up and then hang for ever. A minute later it is still not up: that is no slow start.
         if ($now['state'] !== 'offline' && ($step->data['fell'] ?? null) === null && $this->reports() > ($step->data['reports'] ?? PHP_INT_MAX)) {
             $step->note(['fell' => time()]);
         }
         $hangs = isset($step->data['fell']) && time() - $step->data['fell'] > 60;
         if ($hangs || ($now['state'] === 'offline' ? $step->data['seen'] || $since > 60 : $now['uptime'] + 5 < $step->data['up'])) {
-            $step->note(['sent' => null]);
-            $this->offline();
-            throw new Trouble('crashed');
+            $lines = rescue(fn (): array => $this->node->logs(100), [], false);
+            $this->change->update(['about' => ['said' => Since::said($lines)] + $this->change->about]);
+            $step->note(['down' => time(), 'was_up' => Since::wasUp($lines)]);
+
+            return $this->fell($step);
         }
         if ($since > self::START) {
             $step->note(['ran' => null]); // some eggs never say that they are up: somebody may be playing
@@ -483,6 +533,40 @@ final class Worker
         }
 
         return false;
+    }
+
+    /** It did not come up. Only what was asked to do so takes itself back, and only when nobody has touched the server since: what people did is theirs. */
+    private function fell(Step $step): bool
+    {
+        $why = null;
+        if ($this->change->about['guard'] ?? false) {
+            // Until the node has told what people did in the console and over SFTP nobody knows whether somebody has.
+            if (time() - $step->data['down'] < Since::TELLS) {
+                return false;
+            }
+            $why = match (true) {
+                ! isset($step->data['mark'], $step->data['begun']) => 'person',
+                $step->data['was_up'] ?? false => 'up',
+                default => Since::touched($this->change->server, $this->jars(...), $step->data['mark'], $step->data['begun']),
+            };
+            if ($why === null) {
+                $this->change->update(['status' => 'undoing', 'tries' => 0, 'about' => ['fell' => true, 'back_by' => $this->change->user_id] + $this->change->about]);
+                $log = Activity::event('market:fell')->subject($this->change->server)->property(['names' => implode(', ', array_slice($this->change->about['names'] ?? [], 0, 10))]);
+                ($this->change->user === null ? $log : $log->actor($this->change->user))->log();
+
+                return false;
+            }
+        }
+        $this->change->update(['about' => ['stays' => $why] + $this->change->about]);
+        $step->note(['sent' => null, 'down' => null]);
+        $this->offline();
+        throw new Trouble('crashed');
+    }
+
+    /** @return array<string, array{size: int, changed: string}> */
+    private function jars(string $folder): array
+    {
+        return array_map(fn (array $one): array => ['size' => (int) $one['size'], 'changed' => $one['modified']], (new Node($this->change->server))->folder($folder));
     }
 
     private function aside(Step $step): bool
@@ -912,8 +996,39 @@ final class Worker
         }
     }
 
+    /** Fetches one resource pack after the other into the panel and makes one of them. */
+    private function merge(Step $step): bool
+    {
+        $uuid = $this->change->uuid;
+        $parts = [];
+        foreach ($step->data['packs'] as $at => $pack) {
+            $parts[] = $part = Merged::file($uuid).".$at";
+            if (is_file($part)) {
+                continue;
+            }
+            $sums = Outside::save($pack['url'], "$part.new", Merged::most(), $this->left(), hosts: $pack['source'] === 'curseforge' ? Pack::CURSE : Pack::HOSTS);
+            foreach ($pack['sums'] as $kind => $sum) {
+                if (isset($sums[$kind]) && ! hash_equals(strtolower((string) $sum), (string) $sums[$kind])) {
+                    @unlink("$part.new");
+                    throw new Trouble('sum', ['name' => $pack['title']]);
+                }
+            }
+            rename("$part.new", $part);
+
+            return false;
+        }
+        $made = Merger::make($parts, Merged::file($uuid), implode(', ', array_column($step->data['packs'], 'title')));
+        array_map(unlink(...), $parts);
+        Merged::query()->updateOrCreate(['uuid' => $uuid], ['server_id' => $this->change->server_id, 'packs' => array_map(fn (array $one): array => array_diff_key($one, ['url' => 1, 'sums' => 1]), $step->data['packs'])] + $made);
+        $lines = $this->change->steps()->where('act', 'lines')->first();
+        $lines->note(['set' => ['resource-pack' => Merged::address($uuid), 'resource-pack-sha1' => $made['sha1']] + $lines->data['set']]);
+
+        return true;
+    }
+
     private function lines(Step $step): bool
     {
+        $step->refresh(); // an earlier step may have filled it in
         $text = $this->node->text($step->path) ?? '';
         if (! isset($step->data['was'])) {
             $now = Properties::read($text);
@@ -944,7 +1059,7 @@ final class Worker
         if ($step->act === 'software') {
             return $this->settleSoftware($step);
         }
-        if (in_array($step->act, ['stop', 'backup', 'book', 'start', 'ask'], true)) {
+        if (in_array($step->act, ['stop', 'backup', 'book', 'start', 'ask', 'merge'], true)) {
             return true;
         }
         $placed = isset($step->data['ready']) && $this->node->stat($this->incoming($step)) === null && $this->node->stat($step->path) !== null;
@@ -1025,7 +1140,7 @@ final class Worker
 
             return true;
         }
-        if (in_array($step->act, ['stop', 'backup', 'ask'], true)) {
+        if (in_array($step->act, ['stop', 'backup', 'ask', 'merge'], true)) {
             return true;
         }
         if (in_array($step->act, ['port', 'home', 'yaml', 'cross', 'stack', 'level'], true)) {

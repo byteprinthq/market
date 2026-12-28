@@ -5,6 +5,7 @@ use Market\AddonController;
 use Market\BrowseController;
 use Market\CrossplayController;
 use Market\ManageController;
+use Market\MergedController;
 
 // /api/client/servers/{server}/extensions/market. The panel lets every person of a server through: each action checks its own rights (Guard).
 Route::get('/here', [BrowseController::class, 'here']);
@@ -34,6 +35,9 @@ Route::post('/pack/out', [ManageController::class, 'out']);
 Route::post('/packs/{change}', [ManageController::class, 'startPack'])->whereUuid('change');
 Route::delete('/packs/{change}', [ManageController::class, 'dropPack'])->whereUuid('change');
 
+Route::get('/merged', [MergedController::class, 'show']);
+Route::post('/merged', [MergedController::class, 'make']);
+
 Route::get('/kept', [ManageController::class, 'kept']);
 Route::delete('/kept', [ManageController::class, 'deleteKept']);
 
@@ -52,4 +56,5 @@ Route::post('/addons/{change}', [AddonController::class, 'start'])->whereUuid('c
 Route::get('/changes', [BrowseController::class, 'changes']);
 Route::get('/changes/{change}', [BrowseController::class, 'change'])->whereUuid('change');
 Route::post('/changes/{change}/undo', [ManageController::class, 'undo'])->whereUuid('change');
+Route::post('/changes/{change}/cancel', [ManageController::class, 'cancel'])->whereUuid('change');
 Route::post('/changes/{change}/on', [ManageController::class, 'goOn'])->whereUuid('change');

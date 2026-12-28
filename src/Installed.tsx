@@ -5,6 +5,8 @@ import { useApi, useAsk, useInstalled, usePlace, useStartChange, type HereFile, 
 import { Dot, Nothing, Out, Picture, Problem, useFormat, useTrouble, Waiting } from './parts';
 import { PackHere } from './Pack';
 import { PlanDialog } from './Plan';
+import { Several } from './Several';
+import { MergeDialog } from './Merged';
 import { mark } from './mark';
 import { useWords } from './words';
 
@@ -26,6 +28,8 @@ export default function Installed({ start }: { start: Start }) {
     const elsewhere = (file: HereFile) => (file.type === 'datapack' && !file.path.startsWith(`${start.setup.world}/`) ? file.path.slice(0, file.path.indexOf('/datapacks/')) : undefined);
     const [filter, setFilter] = useState('');
     const [again, setAgain] = useState(false);
+    /** The marked files; null: nothing is being marked. */
+    const [marked, setMarked] = useState<string[] | null>(null);
     const asked = useRef(false);
 
     // Files nobody has read yet are read bit by bit, and the list fills itself.
@@ -46,6 +50,13 @@ export default function Installed({ start }: { start: Start }) {
     const shown = files.filter((file) => `${nameOf(file)} ${file.name}`.toLowerCase().includes(filter.trim().toLowerCase()));
     const want = (file: HereFile): Wanted => ({ source: file.origin!.source, project: file.origin!.project, version: found[file.path].id, type: file.type });
     const ready = files.filter((file) => found[file.path] && file.origin && !file.off && !elsewhere(file));
+    const chosen = files.filter((file) => marked?.includes(file.path));
+    // Only what a source still knows can be fetched once more.
+    const whole = (file: HereFile) => file.origin !== null && !!file.origin.version && !file.off && !elsewhere(file);
+    const begin = (list: Wanted[]) => {
+        setInto(undefined);
+        setWanted(list.slice(0, 30));
+    };
     const check = async () => {
         setAgain(true);
         try {
@@ -70,7 +81,12 @@ export default function Installed({ start }: { start: Start }) {
                                 {t('check_again')}
                             </Button>
                         )}
-                        {start.can.install && ready.length > 0 && (
+                        {(start.can.install || start.can.manage) && files.length > 1 && marked === null && (
+                            <Button isSecondary size='small' disabled={unread > 0} onClick={() => setMarked([])}>
+                                {t('several.begin')}
+                            </Button>
+                        )}
+                        {start.can.install && ready.length > 0 && marked === null && (
                             <Button size='small' onClick={() => {
                                     setInto(undefined);
                                     setWanted(ready.slice(0, 30).map(want));
@@ -80,6 +96,18 @@ export default function Installed({ start }: { start: Start }) {
                         )}
                     </div>
                 </div>
+            )}
+            {marked !== null && (
+                <Several
+                    files={chosen}
+                    all={shown.length}
+                    may={start.can}
+                    names={nameOf}
+                    onUpdate={start.can.install && chosen.some((file) => ready.includes(file)) ? () => begin(chosen.filter((file) => ready.includes(file)).map(want)) : undefined}
+                    onAgain={start.can.install && chosen.some(whole) ? () => begin(chosen.filter(whole).map((file) => ({ source: file.origin!.source, project: file.origin!.project, version: file.origin!.version, type: file.type, again: true }))) : undefined}
+                    onAll={() => setMarked(shown.map((file) => file.path))}
+                    onDone={() => setMarked(null)}
+                />
             )}
             {reading !== null && <Problem error={reading} again={() => setReading(null)} />}
             {files.length === 0 && !here.data.resourcepack && !here.data.pack ? (
@@ -98,7 +126,7 @@ export default function Installed({ start }: { start: Start }) {
                                 {(new Set(files.map((file) => file.type)).size > 1 || here.data.resourcepack) && <h3>{t(`kinds.${type}`)}</h3>}
                                 <ul>
                                     {some.map((file) => (
-                                        <Row key={file.path} file={file} update={found[file.path]?.number} may={start.can} world={elsewhere(file)} onUpdate={() => {
+                                        <Row key={file.path} marked={marked === null ? undefined : marked.includes(file.path)} onMark={(on) => setMarked((list) => (on ? [...(list ?? []), file.path] : (list ?? []).filter((path) => path !== file.path)))} file={file} update={found[file.path]?.number} may={start.can} world={elsewhere(file)} onUpdate={() => {
                                             setInto(elsewhere(file));
                                             setWanted([want(file)]);
                                         }} />
@@ -108,16 +136,16 @@ export default function Installed({ start }: { start: Start }) {
                         );
                     })}
                     {shown.length === 0 && files.length > 0 && <Nothing title={t('none')} />}
-                    {here.data.resourcepack && <Pack pack={here.data.resourcepack} may={start.can.manage} />}
+                    {here.data.resourcepack && <Pack pack={here.data.resourcepack} may={start.can.manage} change={start.can.install} />}
                 </>
             )}
-            {wanted && <PlanDialog wanted={wanted} into={into} onClose={() => setWanted(null)} />}
+            {wanted && <PlanDialog wanted={wanted} into={into} onClose={() => setWanted(null)} onStarted={() => setMarked(null)} />}
         </section>
     );
 }
 
-function Row({ file, world, update, may, onUpdate }: { file: HereFile; world?: string; update?: string; may: Start['can']; onUpdate: () => void }) {
-    const { t } = useWords();
+function Row({ file, world, update, may, marked, onMark, onUpdate }: { marked?: boolean; onMark: (on: boolean) => void; file: HereFile; world?: string; update?: string; may: Start['can']; onUpdate: () => void }) {
+    const { t, dir } = useWords();
     const format = useFormat();
     const { params } = usePanelLocation();
     const trouble = useTrouble();
@@ -129,7 +157,12 @@ function Row({ file, world, update, may, onUpdate }: { file: HereFile; world?: s
     const number = file.origin?.number || file.about?.version;
 
     return (
-        <li className='market-file' data-off={file.off}>
+        <li className='market-file' data-off={file.off} data-marking={marked !== undefined}>
+            {marked !== undefined && (
+                <span className='market-mark'>
+                    <Checkbox checked={marked} onChange={onMark} aria-label={t('several.mark', { name })} />
+                </span>
+            )}
             <Picture src={file.origin?.icon ?? null} size={40} />
             <div className='market-file-words'>
                 <h4 translate='no'>
@@ -179,7 +212,7 @@ function Row({ file, world, update, may, onUpdate }: { file: HereFile; world?: s
                 )}
             </div>
             <Dialog.Confirm open={asking} onClose={() => setAsking(false)} title={t('remove_title', { name })} confirm={t('remove')} pending={remove.isPending} onConfirmed={() => remove.mutate({ paths: [file.path], settings: whole })}>
-                <span ref={mark} className='market-ask'>{t(whole ? 'remove_whole' : 'remove_text')}</span>
+                <span ref={mark} dir={dir} className='market-ask'>{t(whole ? 'remove_whole' : 'remove_text')}</span>
                 {file.settings && (
                     <label className='market-pack-check'>
                         <Checkbox checked={whole} onChange={setWhole} />
@@ -191,10 +224,11 @@ function Row({ file, world, update, may, onUpdate }: { file: HereFile; world?: s
     );
 }
 
-function Pack({ pack, may }: { pack: { title: string; url: string }; may: boolean }) {
+function Pack({ pack, may, change }: { pack: { title: string; url: string }; may: boolean; change: boolean }) {
     const { t } = useWords();
     const trouble = useTrouble();
     const remove = useStartChange<{ resourcepack: boolean }>('post', () => '/remove');
+    const [open, setOpen] = useState(false);
 
     return (
         <div className='market-group'>
@@ -214,15 +248,23 @@ function Pack({ pack, may }: { pack: { title: string; url: string }; may: boolea
                             </p>
                         )}
                     </div>
-                    {may && (
+                    {(may || change) && (
                         <div className='market-file-acts'>
-                            <button type='button' className='market-icon-button' disabled={remove.isPending} aria-label={t('remove_name', { name: pack.title })} title={t('remove')} onClick={() => remove.mutate({ resourcepack: true })}>
-                                <NamedIcon name='trash-2' size={17} aria-hidden />
-                            </button>
+                            {change && (
+                                <Button size='small' isSecondary onClick={() => setOpen(true)}>
+                                    {t('merge.open')}
+                                </Button>
+                            )}
+                            {may && (
+                                <button type='button' className='market-icon-button' disabled={remove.isPending} aria-label={t('remove_name', { name: pack.title })} title={t('remove')} onClick={() => remove.mutate({ resourcepack: true })}>
+                                    <NamedIcon name='trash-2' size={17} aria-hidden />
+                                </button>
+                            )}
                         </div>
                     )}
                 </li>
             </ul>
+            {open && <MergeDialog onClose={() => setOpen(false)} />}
         </div>
     );
 }

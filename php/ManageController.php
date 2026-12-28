@@ -64,6 +64,7 @@ final class ManageController
 
         return new JsonResponse([
             ...$plan,
+            'move' => $plan['move'] ?? null,
             'items' => array_map(fn (array $item): array => [...array_intersect_key($item, array_flip(['source', 'project', 'title', 'type', 'for', 'version', 'number', 'does', 'was', 'older', 'there', 'checked', 'path'])), 'icon' => Page::picture($item['icon']), 'link' => Page::link($item['link']), 'size' => $item['file']['size']], $plan['items']),
             'offers' => array_map(fn (array $offer): array => ['icon' => Page::picture($offer['icon'])] + $offer, $plan['offers']),
         ]);
@@ -72,7 +73,7 @@ final class ManageController
     public function install(Request $request, Server $server): JsonResponse
     {
         Guard::let($request, $server, 'install');
-        $agreed = $request->validate(['key' => ['required', 'string', 'size:64'], 'agreed' => ['array', 'max:40'], 'agreed.*' => ['string', 'max:255']]);
+        $agreed = $request->validate(['key' => ['required', 'string', 'size:64'], 'agreed' => ['array', 'max:40'], 'agreed.*' => ['string', 'max:255'], 'restart' => ['boolean']]);
         Change::free($server);
         $plan = $this->planned($request, $server);
         if (! hash_equals($plan['key'], $agreed['key'])) {
@@ -82,11 +83,14 @@ final class ManageController
         if ($steps === []) {
             throw new Trouble('same');
         }
+        if (($plan['move'] ?? null) !== null) {
+            return $this->installMoving($request, $server, $plan, $steps, (bool) ($agreed['restart'] ?? false));
+        }
         $items = array_values(array_filter($plan['items'], fn (array $item): bool => $item['does'] !== 'same'));
         $kind = array_all($items, fn (array $item): bool => $item['does'] === 'update') ? 'update' : 'install';
         $names = array_map(fn (array $item): string => $item['title'].' '.$item['number'], $items);
         $older = $kind === 'update' && array_all($items, fn (array $item): bool => $item['older']);
-        $change = Change::begin($server, $request->user(), $kind, ['title' => $this->title(array_column($items, 'title')), 'names' => $names, 'older' => $older], $steps);
+        $change = $this->begin($request, $server, $kind, ['title' => $this->title(array_column($items, 'title')), 'names' => $names, 'older' => $older], $steps, (bool) ($agreed['restart'] ?? false));
         Activity::event($older ? 'market:older' : "market:$kind")->subject($server)->property(['names' => implode(', ', $names)])->log();
 
         return $this->said($change, $server, $request);
@@ -95,7 +99,7 @@ final class ManageController
     public function remove(Request $request, Server $server): JsonResponse
     {
         Guard::let($request, $server, 'manage');
-        $want = $request->validate(['paths' => ['required_without:resourcepack', 'array', 'min:1', 'max:100'], 'paths.*' => ['string', 'max:1000', 'distinct'], 'settings' => ['boolean'], 'resourcepack' => ['boolean']]);
+        $want = $request->validate(['paths' => ['required_without:resourcepack', 'array', 'min:1', 'max:100'], 'paths.*' => ['string', 'max:1000', 'distinct'], 'settings' => ['boolean'], 'resourcepack' => ['boolean'], 'restart' => ['boolean']]);
         if ($want['resourcepack'] ?? false) {
             $steps = [['act' => 'lines', 'path' => 'server.properties', 'data' => ['set' => ['resource-pack' => '', 'resource-pack-sha1' => '', 'resource-pack-id' => null]]]];
             $names = [$this->resourcepack($server, new Node($server))['title'] ?? throw new Trouble('missing', ['name' => 'resource-pack'])];
@@ -108,7 +112,7 @@ final class ManageController
             $steps = array_map(fn (string $path): array => ['act' => 'aside', 'path' => $path, 'data' => []], $paths);
             $names = array_map($this->name(...), $files);
         }
-        $change = Change::begin($server, $request->user(), 'remove', ['title' => $this->title($names), 'names' => $names], $steps);
+        $change = $this->begin($request, $server, 'remove', ['title' => $this->title($names), 'names' => $names], $steps, (bool) ($want['restart'] ?? false));
         Activity::event('market:remove')->subject($server)->property(['names' => implode(', ', $names)])->log();
 
         return $this->said($change, $server, $request);
@@ -118,20 +122,84 @@ final class ManageController
     public function switch(Request $request, Server $server): JsonResponse
     {
         Guard::let($request, $server, 'manage');
-        $want = $request->validate(['path' => ['required', 'string', 'max:1000'], 'on' => ['required', 'boolean']]);
+        $want = $request->validate(['path' => ['required_without:paths', 'string', 'max:1000'], 'paths' => ['array', 'list', 'min:1', 'max:100'], 'paths.*' => ['string', 'max:1000', 'distinct'], 'on' => ['required', 'boolean'], 'restart' => ['boolean']]);
         $on = (bool) $want['on'];
         $node = new Node($server);
-        $file = $this->pick($server, [$want['path']], $node)[0];
-        if ($file['off'] !== $on || $file['folder']) {
+        // Of several, those that are so already are left as they are.
+        $files = array_values(array_filter($this->pick($server, $want['paths'] ?? [$want['path']], $node), fn (array $file): bool => $file['off'] === $on && ! $file['folder']));
+        if ($files === []) {
             throw new Trouble('same');
         }
-        $to = $on ? substr($file['path'], 0, -strlen(Shelf::OFF)) : $file['path'].Shelf::OFF;
-        if ($node->stat($to) !== null) {
-            throw new Trouble('there', ['name' => basename($to)], 409);
+        $steps = [];
+        foreach ($files as $file) {
+            $to = $on ? substr($file['path'], 0, -strlen(Shelf::OFF)) : $file['path'].Shelf::OFF;
+            if ($node->stat($to) !== null) {
+                throw new Trouble('there', ['name' => basename($to)], 409);
+            }
+            $steps[] = ['act' => 'rename', 'path' => $file['path'], 'data' => ['to' => $to]];
         }
-        $name = $this->name($file);
-        $change = Change::begin($server, $request->user(), 'switch', ['title' => $name, 'names' => [$name], 'on' => $on], [['act' => 'rename', 'path' => $file['path'], 'data' => ['to' => $to]]]);
-        Activity::event($on ? 'market:on' : 'market:off')->subject($server)->property(['names' => $name])->log();
+        $names = array_map($this->name(...), $files);
+        $change = $this->begin($request, $server, 'switch', ['title' => $this->title($names), 'names' => $names, 'on' => $on], $steps, (bool) ($want['restart'] ?? false));
+        Activity::event($on ? 'market:on' : 'market:off')->subject($server)->property(['names' => implode(', ', $names)])->log();
+
+        return $this->said($change, $server, $request);
+    }
+
+    /** Mods for software this server does not have: Versions changes that first, all of it in one change that goes back as a whole. */
+    private function installMoving(Request $request, Server $server, array $plan, array $puts, bool $start): JsonResponse
+    {
+        Guard::let($request, $server, 'packs');
+        $move = $plan['move'];
+        if ($move['how'] !== null) {
+            throw new Trouble($move['how'], ['software' => $move['to']['name']], 409);
+        }
+        if ($move['stops'] !== []) {
+            throw new Trouble('stopped', ['reason' => $move['stops'][0]['text']], 409);
+        }
+        abort_if($move['rights'] !== [] || ($start && ! $request->user()->can('control.start', $server)), 403);
+        $names = array_map(fn (array $item): string => $item['title'].' '.$item['number'], $plan['items']);
+        $change = Change::begin($server, $request->user(), 'install', ['title' => $this->title(array_column($plan['items'], 'title')), 'names' => [trim($move['to']['name'].' '.$move['to']['version']), ...$names], 'whole' => true, 'was_running' => $move['running'], 'guard' => $start],
+            fn (Change $change): array => [
+                ['act' => 'stop', 'path' => '', 'data' => []],
+                ...array_map(fn (string $folder): array => ['act' => 'rename', 'path' => $folder, 'data' => ['to' => "{$folder}_before_{$change->id}", 'folder' => true]], $move['folders']),
+                ['act' => 'software', 'path' => '', 'data' => ['want' => $plan['want'] + ['world' => $move['wish'] ?? 'along']]],
+                ...$puts,
+                ...($start ? [['act' => 'start', 'path' => '', 'data' => []]] : []),
+            ]);
+        Activity::event('market:install')->subject($server)->property(['names' => implode(', ', $names)])->log();
+
+        return $this->said($change, $server, $request);
+    }
+
+    /**
+     * @param  array<string, mixed>  $about
+     * @param  list<array{act: string, path: string, data: array<string, mixed>}>  $steps
+     * @param  bool  $restart  start the server with it at once, and take everything back when it does not come up
+     */
+    private function begin(Request $request, Server $server, string $kind, array $about, array $steps, bool $restart): Change
+    {
+        if ($restart) {
+            $running = (new Node($server))->state()['running'];
+            abort_unless($request->user()->can('control.start', $server) && (! $running || $request->user()->can('control.stop', $server)), 403);
+            // The files come while it still runs, so it is off for as short as possible.
+            $steps = [...$steps, ...($running ? [['act' => 'stop', 'path' => '', 'data' => []]] : []), ['act' => 'start', 'path' => '', 'data' => []]];
+            $about += ['guard' => true, 'whole' => true, 'was_running' => $running];
+        }
+
+        return Change::begin($server, $request->user(), $kind, $about, $steps);
+    }
+
+    /** Stops a change that is under way: what it did so far is taken back. */
+    public function cancel(Request $request, Server $server, string $change): JsonResponse
+    {
+        $change = $this->mine($request, $server, $change);
+        if (! $change->stoppable()) {
+            throw new Trouble('changed', status: 409);
+        }
+        // What stopped a server or changes its software needs the same rights on the way back as undo().
+        abort_if($change->whole() && ! $request->user()->can('control.stop', $server) && (new Node($server))->state()['running'], 403);
+        $change->halt($request->user());
+        ChangeJob::dispatch($change->id);
 
         return $this->said($change, $server, $request);
     }
@@ -188,7 +256,7 @@ final class ManageController
     public function startPack(Request $request, Server $server, string $change): JsonResponse
     {
         Guard::let($request, $server, 'packs');
-        $want = $request->validate(['aside' => ['required', 'boolean'], 'backup' => ['required', 'boolean'], 'start' => ['boolean'], 'theirs' => ['boolean'], 'world' => ['nullable', 'in:along,fresh'], 'unfit' => ['boolean'], 'tight' => ['boolean']]);
+        $want = $request->validate(['aside' => ['required', 'boolean'], 'backup' => ['required', 'boolean'], 'start' => ['boolean'], 'theirs' => ['boolean'], 'world' => ['nullable', 'in:along,fresh'], 'unfit' => ['boolean'], 'tight' => ['boolean'], 'guard' => ['boolean'], 'clean' => ['boolean'], 'keep' => ['array', 'max:300'], 'keep.*' => ['string', 'size:40']]);
         $change = $this->reviewed($server, $change);
         $review = $change->about['review'];
         // Asked again here: a pack may have been read before the plan changed.
@@ -221,9 +289,11 @@ final class ManageController
         abort_if($start && ! $request->user()->can('control.start', $server), 403);
         Change::free($server);
         $wants = $unfit || ! $plan['change'] ? null : $move->wants($review['loader'], $review['game'], $review['loader_version']);
-        $change->update(['about' => ['was_running' => $plan['running'], 'agreed' => [
+        // Mods only players need that the person wants on the server all the same.
+        $review = ['players' => array_values(array_diff($review['players'] ?? [], $want['keep'] ?? []))] + $review;
+        $change->update(['about' => ['was_running' => $plan['running'], 'review' => $review, 'guard' => $start && ($want['guard'] ?? false), 'agreed' => [
             'aside' => (bool) $want['aside'], 'backup' => (bool) $want['backup'], 'start' => $start, 'theirs' => (bool) ($want['theirs'] ?? false), 'running' => $plan['running'],
-            'want' => $wants === null ? null : $wants + ['world' => $plan['wish'] ?? 'along'], 'folders' => $wants === null ? [] : $plan['folders'],
+            'want' => $wants === null ? null : $wants + ['world' => $plan['wish'] ?? 'along'], 'folders' => array_values(array_unique([...($wants === null ? [] : $plan['folders']), ...(($want['clean'] ?? false) ? $move->settings() : [])])),
         ]] + $change->about]);
         $change->turn('waiting', ['review']);
         Activity::event('market:pack')->subject($server)->property(['names' => $change->about['names'][0]])->log();
@@ -387,8 +457,8 @@ final class ManageController
     {
         $want = $request->validate([
             'items' => ['required', 'array', 'list', 'min:1', 'max:30'], 'items.*.source' => ['required', 'string', Rule::in(array_keys(Sources::ALL))], 'items.*.project' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9][\w.-]*$/D'],
-            'items.*.version' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9][\w.+ -]*$/D'], 'items.*.type' => ['required', 'string', 'in:plugin,mod,datapack,resourcepack'],
-            'world' => ['nullable', 'string', 'max:200'],
+            'items.*.version' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9][\w.+ -]*$/D'], 'items.*.type' => ['required', 'string', 'in:plugin,mod,datapack,resourcepack'], 'items.*.again' => ['boolean'],
+            'world' => ['nullable', 'string', 'max:200'], 'keep' => ['array', 'max:30'], 'keep.*' => ['string', 'max:130'], 'to' => ['nullable', 'in:fabric,quilt,forge,neoforge'],
         ]);
         $node = new Node($server);
         $setup = Setup::of($server, $node);
@@ -397,7 +467,20 @@ final class ManageController
             $setup = $setup->in($want['world']);
         }
 
-        return (new Planner($server, $setup, $node, new Shelf($server, $setup, $node)))->plan($want['items']);
+        $to = $want['to'] ?? null;
+        if ($to === null) {
+            return (new Planner($server, $setup, $node, new Shelf($server, $setup, $node)))->plan($want['items'], $want['keep'] ?? []);
+        }
+        // Other software for a mod: worked out for the server as it will be then.
+        Guard::let($request, $server, 'packs');
+        if ($setup->can('mod') || $setup->game === null || array_any($want['items'], fn (array $one): bool => $one['type'] !== 'mod')) {
+            throw new Trouble('kind');
+        }
+        $then = $setup->toward($to, $setup->game);
+        $plan = (new Planner($server, $then, $node, new Shelf($server, $then, $node)))->plan($want['items'], $want['keep'] ?? []);
+        $move = new Move($server, $request->user(), $setup, $node);
+
+        return ['want' => $move->wants($to, $setup->game, ''), 'move' => $move->plan(['loader' => $to, 'game' => $setup->game, 'loader_version' => '', 'mods' => count($plan['items']), 'size' => $plan['size']], null)] + $plan;
     }
 
     private function shelf(Server $server, Node $node): Shelf

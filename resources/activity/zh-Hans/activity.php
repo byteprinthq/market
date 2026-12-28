@@ -20,5 +20,7 @@ return [
         'addons' => '通过 Market 安装了附加包：:names',
         'addon-set' => '通过 Market 更改了世界 :names 的附加包',
         'addon-remove' => '通过 Market 移除了附加包：:names',
+        'stack' => '使用 Market 合成了资源包：:names',
+        'fell' => 'Market 自动撤回了一项更改，因为服务器无法用它启动：:names',
     ],
 ];

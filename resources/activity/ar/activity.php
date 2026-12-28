@@ -20,5 +20,7 @@ return [
         'addons' => 'ثبّت إضافات عبر Market: :names',
         'addon-set' => 'عدّل إضافات العالم :names عبر Market',
         'addon-remove' => 'أزال إضافات عبر Market: :names',
+        'stack' => 'دمج حزم موارد باستخدام Market: :names',
+        'fell' => 'تراجع Market عن تغيير تلقائيًا لأن الخادم لم يبدأ به: :names',
     ],
 ];

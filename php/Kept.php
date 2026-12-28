@@ -62,14 +62,14 @@ final readonly class Kept
         }
         $worlds = [$this->world, "{$this->world}_nether", "{$this->world}_the_end"];
 
-        return in_array($found[1], ['plugins', 'mods', ...($found[2] === 'pack' ? [] : $worlds)], true) ? $found[2] : null;
+        return in_array($found[1], ['plugins', 'mods', 'config', 'defaultconfigs', 'kubejs', 'scripts', 'global_packs', ...($found[2] === 'pack' ? [] : $worlds)], true) ? $found[2] : null;
     }
 
     /** @return list<string> */
     private function needed(): array
     {
         $names = array_column(Packed::current($this->server)?->about['folders'] ?? [], 1);
-        foreach (Change::query()->where('server_id', $this->server->id)->where('kept', true)->whereIn('status', ['done', 'failed'])->whereIn('kind', ['pack', 'unpack'])->get() as $change) {
+        foreach (Change::query()->where('server_id', $this->server->id)->where('kept', true)->whereIn('status', ['done', 'failed'])->whereIn('kind', ['pack', 'unpack', 'install'])->get() as $change) {
             if ($change->undoable()) {
                 array_push($names, ...$change->steps()->where('act', 'rename')->where('done', true)->get()->map(fn (Step $step): string => (string) $step->data['to'])->all());
             }

@@ -46,6 +46,8 @@ $routes = [
     ['view', 'GET', '/addons', [], 422], ['install', 'POST', '/addons/upload', [], 422], ['install', 'POST', '/addons', ['folder' => '.market/in-0123456789abcdef', 'file' => 'a.mcpack'], 409], ['install', 'POST', '/addons', ['folder' => '../x', 'file' => 'a.mcpack'], 422],
     ['install', 'POST', "/addons/$id", ['packs' => ['0123456789ab'], 'world' => null, 'beta' => false, 'start' => false], 404], ['manage', 'PUT', '/addons', ['world' => 'x', 'behavior' => [], 'resource' => [], 'required' => false, 'beta' => false, 'start' => false], 422],
     ['manage', 'POST', '/addons/remove', ['paths' => ['behavior_packs/x']], 422],
+    ['view', 'GET', '/merged'], ['install', 'POST', '/merged', ['packs' => []], 422], ['install', 'POST', '/merged', ['packs' => [['source' => 'hangar', 'project' => 'x']]], 422], ['install', 'POST', '/merged', ['packs' => array_fill(0, 11, ['source' => 'modrinth', 'project' => 'x'])], 422],
+    ['view', 'POST', "/changes/$id/cancel", [], 404], ['manage', 'POST', '/switch', ['paths' => ['plugins/none.jar', '../server.properties'], 'on' => false], 404], ['manage', 'POST', '/switch', ['on' => false], 422],
     ['view', 'GET', '/kept'], ['packs', 'DELETE', '/kept', ['name' => 'plugins_before_1'], 404], ['view', 'POST', "/changes/$id/undo", [], 404], ['view', 'POST', "/changes/$id/on", [], 404],
 ];
 $may = ['none' => [], 'files' => [], 'look' => ['view'], 'half' => ['view'], 'installer' => ['view', 'read', 'install'], 'manager' => ['view', 'read', 'manage'], 'crosser' => ['view', 'crossplay']];

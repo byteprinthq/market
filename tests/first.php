@@ -50,7 +50,7 @@ $place = ['type' => 'plugin', 'source' => 'modrinth', 'tag' => $mark];
 [$code, $start] = ask($admin, $server, 'GET', '/', $place);
 is('the page stands', 200, $code);
 is('a source nobody asked yet is not waited for', [null, false], [$start['first']['found'], (bool) array_filter($asked, fn (string $url): bool => str_contains($url, '/v2/search'))]);
-is('what it would ask', ['source' => 'modrinth', 'type' => 'plugin', 'q' => '', 'sort' => 'relevance', 'tag' => $mark, 'game' => '', 'loader' => '', 'fitting' => 1, 'page' => 1], $start['first']['ask']);
+is('what it would ask', ['source' => 'modrinth', 'type' => 'plugin', 'q' => '', 'sort' => 'relevance', 'tag' => $mark, 'game' => '', 'loader' => '', 'fitting' => 1, 'both' => 0, 'page' => 1], $start['first']['ask']);
 [$code, $list] = ask($admin, $server, 'GET', '/search', $start['first']['ask']);
 is('the list by itself', [200, 7], [$code, $list['total']]);
 is('the subjects by themselves', ['economy'], ask($admin, $server, 'GET', '/filters', ['source' => 'modrinth', 'type' => 'plugin'])[1]['tags']);

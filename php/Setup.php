@@ -18,6 +18,9 @@ final readonly class Setup
 
     private const array MODS = ['mod', 'modpack', 'datapack', 'resourcepack'];
 
+    /** Loads plugins and mods. */
+    private const array BOTH = ['game' => 'minecraft', 'types' => ['plugin', 'mod', 'datapack', 'resourcepack'], 'folder' => 'plugins', 'mods' => 'mods', 'loaders' => ['spigot', 'bukkit'], 'store' => 'spigot'];
+
     /**
      * types: what it loads. loaders: the names Modrinth has for what this software can load. platform: the name Hangar has. store: which list Spigot's or CurseForge's things come from.
      */
@@ -36,6 +39,12 @@ final readonly class Setup
         'neoforge' => ['label' => 'NeoForge', 'game' => 'minecraft', 'types' => self::MODS, 'folder' => 'mods', 'loaders' => ['neoforge'], 'store' => 'mods'],
         'sponge' => ['label' => 'Sponge', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'mods', 'loaders' => ['sponge']],
         'mohist' => ['label' => 'Mohist', 'game' => 'minecraft', 'types' => ['plugin', 'mod', 'datapack', 'resourcepack'], 'folder' => 'plugins', 'mods' => 'mods', 'loaders' => ['paper', 'spigot', 'bukkit'], 'modloaders' => ['forge'], 'store' => 'spigot'],
+        'pufferfish' => ['label' => 'Pufferfish', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['paper', 'spigot', 'bukkit'], 'platform' => 'PAPER', 'store' => 'spigot'],
+        'leaves' => ['label' => 'Leaves', 'game' => 'minecraft', 'types' => self::PLUGINS, 'folder' => 'plugins', 'loaders' => ['paper', 'spigot', 'bukkit'], 'platform' => 'PAPER', 'store' => 'spigot'],
+        'arclight' => ['label' => 'Arclight (NeoForge)', 'modloaders' => ['neoforge']] + self::BOTH,
+        'arclightforge' => ['label' => 'Arclight (Forge)', 'modloaders' => ['forge']] + self::BOTH,
+        'arclightfabric' => ['label' => 'Arclight (Fabric)', 'modloaders' => ['fabric']] + self::BOTH,
+        'youer' => ['label' => 'Youer', 'modloaders' => ['neoforge'], 'loaders' => ['paper', 'spigot', 'bukkit']] + self::BOTH,
         'vanilla' => ['label' => 'Vanilla', 'game' => 'minecraft', 'types' => ['datapack', 'resourcepack'], 'folder' => null, 'loaders' => []],
         'rust' => ['label' => 'Rust', 'game' => 'rust', 'types' => ['plugin'], 'folder' => 'oxide/plugins', 'loaders' => []],
         'bedrock' => ['label' => 'Bedrock Dedicated Server', 'game' => 'bedrock', 'types' => ['addon'], 'folder' => null, 'loaders' => []],
@@ -250,7 +259,7 @@ final readonly class Setup
 
     public static function named(string $text): ?string
     {
-        foreach (['purpur', 'folia', 'velocity', 'waterfall', 'bungee' => 'bungeecord', 'mohist', 'neoforge', 'forge', 'quilt', 'fabric', 'sponge', 'paper', 'spigot', 'craftbukkit' => 'bukkit', '(?:bedrock[ _-]?(?:dedicated|server)|vanilla[ _-]bedrock)' => 'bedrock', 'vanilla', 'rustdedicated' => 'rust', 'valheim'] as $word => $software) {
+        foreach (['purpur', 'folia', 'velocity', 'waterfall', 'bungee' => 'bungeecord', 'pufferfish', 'leaves', 'arclight[-_ ]?fabric' => 'arclightfabric', 'arclight[-_ ]?forge' => 'arclightforge', 'arclight', 'youer', 'mohist', 'neoforge', 'forge', 'quilt', 'fabric', 'sponge', 'paper', 'spigot', 'craftbukkit' => 'bukkit', '(?:bedrock[ _-]?(?:dedicated|server)|vanilla[ _-]bedrock)' => 'bedrock', 'vanilla', 'rustdedicated' => 'rust', 'valheim'] as $word => $software) {
             if (preg_match('/(?<![a-z])'.(is_int($word) ? $software : $word).'/i', $text)) {
                 return $software;
             }
@@ -366,6 +375,14 @@ final readonly class Setup
     public function in(string $world): self
     {
         return new self($this->software, $this->game, $world, $this->chosen, $this->why, $this->plugins);
+    }
+
+    /** The same server with the software and the version it is about to get: what fits it is asked before anything is changed. */
+    public function toward(string $software, ?string $game): self
+    {
+        $game = $game !== null && preg_match(self::VERSION, $game) ? $game : null;
+
+        return new self(isset(self::SOFTWARE[$software]) ? $software : null, (self::SOFTWARE[$software]['game'] ?? '') === 'proxy' ? null : $game, $this->world, true, [], '');
     }
 
     /** The folder things of this kind belong into; null for what is no file on the server. */

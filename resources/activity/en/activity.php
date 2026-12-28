@@ -20,5 +20,7 @@ return [
         'addons' => 'Installed add-ons with Market: :names',
         'addon-set' => 'Changed the add-ons of the world :names with Market',
         'addon-remove' => 'Removed add-ons with Market: :names',
+        'stack' => 'Put resource packs together with Market: :names',
+        'fell' => 'Market took a change back by itself, because the server did not start with it: :names',
     ],
 ];

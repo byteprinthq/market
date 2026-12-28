@@ -285,14 +285,14 @@ function Restart({ state, on, set, off }: { state: Pick<AddonState, 'running' | 
 }
 
 function Save({ state, draft, onClose }: { state: AddonState; draft: Draft; onClose: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const [start, setStart] = useState(state.running && state.can.start && state.can.stop);
     const go = useStartChange<Draft & { world: string; start: boolean }>('put', () => '/addons', onClose);
     const level = draft.beta !== state.beta;
 
     return (
         <Dialog open onClose={onClose} title={t('addons.save_title', { name: state.world! })} description={t('addons.save_text')}>
-            <div ref={mark} className='market-plan'>
+            <div ref={mark} dir={dir} className='market-plan'>
                 {level && draft.beta && (
                     <p className='market-unfit'>
                         <Dot tone='busy' /> {t('addons.beta_warning')}
@@ -314,12 +314,12 @@ function Save({ state, draft, onClose }: { state: AddonState; draft: Draft; onCl
 }
 
 function Remove({ pack, onClose }: { pack: Addon; onClose: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const go = useStartChange<{ paths: string[] }>('post', () => '/addons/remove', onClose);
 
     return (
         <Dialog open onClose={onClose} title={t('remove_title', { name: pack.name })} description={t('addons.remove_text')}>
-            <div ref={mark} className='market-plan'>{go.error && <Problem error={go.error} />}</div>
+            <div ref={mark} dir={dir} className='market-plan'>{go.error && <Problem error={go.error} />}</div>
             <Dialog.Footer>
                 <Button isSecondary onClick={onClose}>
                     {t('cancel')}
@@ -334,7 +334,7 @@ function Remove({ pack, onClose }: { pack: Addon; onClose: () => void }) {
 
 /** What was found in an archive, before anything on the server changes. */
 export function AddonReview({ change, onClose, onDrop }: { change: Change; onClose: () => void; onDrop: () => void }) {
-    const { t } = useWords();
+    const { t, dir } = useWords();
     const format = useFormat();
     const api = useApi();
     const state = useAsk<AddonState>('/addons', undefined, { stale: 5_000 });
@@ -353,7 +353,7 @@ export function AddonReview({ change, onClose, onDrop }: { change: Change; onClo
 
     return (
         <Dialog open onClose={onClose} title={t('addons.review', { name: change.about.title })} description={t('addons.review_text')}>
-            <div ref={mark} className='market-plan'>
+            <div ref={mark} dir={dir} className='market-plan'>
                 <ul className='market-plan-items'>
                     {packs.map((one) => (
                         <li key={one.key} className='market-plan-item market-addon-item'>

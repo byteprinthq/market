@@ -17,6 +17,12 @@ A page "Market" on every server it knows something for:
 - **Every project with its page**: description, pictures, versions with what changed, what it needs, licence, and links to where it comes from. What a source
   does not let us install is a link to its page.
 - **You see everything before it happens**: what else it needs, what gets replaced, what does not fit. Nothing is ever overwritten unasked.
+- **Takes itself back when the server does not start.** Tick it, and Market starts the server with what is new. If it does not come up, the files before return and the page shows
+  what the console said. It never does so when a person has done something on the server in the meantime.
+- **Mods that only players need are named before the install** and left out, alone and inside packs. Tick one to install it all the same.
+- **A mod for other software brings it along**: on a Paper server a Fabric mod can be installed together with the change to Fabric, as one change with one way back. Needs [Versions](https://github.com/byteprinthq/versions).
+- **Several resource packs as one**: collect them, put them in order, and the panel joins them, gives them to the games of the players and writes address and SHA-1 into `server.properties`.
+- **Several at once**: collect plugins, mods and data packs while looking around and install them in one go; mark installed ones to switch off, switch on, install again or remove.
 - **Installed**: every file in the folders, recognised by its checksum where Modrinth or Hangar knows it. Update one or all, go back to an older version, switch off without deleting, remove.
 - **Every kind on every Minecraft server**: plugins, mods, modpacks, data packs and resource packs can always be looked through. What the software of the
   server cannot load says so in one sentence, with what it needs.
@@ -32,7 +38,7 @@ A page "Market" on every server it knows something for:
 - **Crossplay**: people with the Bedrock Edition on a Java server in one press, with Geyser and Floodgate from their makers. See below.
 - **Add-ons for a Bedrock Dedicated Server**: behaviour and resource packs, on and off for each world and in the right order. See below.
 - **Undo**: old files wait in the folder `.market` of the server. Every change can be taken back for 14 days, also a whole modpack.
-- **It goes on by itself** in the panel's queue. Close the page, come back, or go on after something was interrupted.
+- **It goes on by itself** in the panel's queue. Close the page, come back, go on after something was interrupted, or stop it: then everything is as before.
 
 ### Crossplay
 
@@ -71,6 +77,26 @@ A checksum says that the file is the one the author uploaded. It does not say th
 The page knows the software and version of the server and shows what fits it.
 
 ![Market on a Paper server with add-ons that fit its version](art/page.webp)
+
+### Several resource packs as one
+
+Collect packs while looking around, put them in order, and the server gives players one pack. The one higher up wins; lists of words and sounds are joined.
+
+![Three resource packs in their order, ready to be put together](art/merge.webp)
+
+### Take it back by itself
+
+Let the server start with what is new. When it does not come up, Market brings back what was there and shows what the console said.
+
+![A plugin that took itself back because the server did not start](art/fell.webp)
+
+### Several at once
+
+![Installed plugins marked to be switched off, installed again or removed together](art/several.webp)
+
+### A mod that needs other software
+
+![A Fabric mod on a Paper server: the software can change in the same step](art/move.webp)
 
 ### Choose sources and kinds
 
@@ -117,7 +143,7 @@ The summary says what comes, what is put aside and what the server needs, before
 Every change is kept for some days and can be undone.
 Folders that a pack put aside whole (plugins, mods, worlds) stay until you delete them; the tab Changes shows how large they are.
 
-![A change that switched a plugin off, with Undo](art/changes.webp)
+![Everything that was changed, each with Undo](art/changes.webp)
 
 ### Let Bedrock players in
 
@@ -179,6 +205,9 @@ Admin, Extensions, Market:
 | Largest file in MB | 256 | |
 | Days a change can be taken back | 14 | The old files count towards the disk space of the server |
 | Look for newer versions every day | on | Counts them for the number in the menu. Nothing is updated by itself |
+| List of mods only players need | on | Corrects wrong marks of some mods. Asks for a public list once a day, see below |
+| Put resource packs together | on | |
+| Resource packs put together: largest in MB | 100 | 1 to 250. The files lie in the storage of the panel |
 | Blocked projects | none | Links or names. Nobody finds or installs these |
 
 ## Rights
@@ -202,7 +231,11 @@ do not see who asked or which server it was for. Files come from them and from t
 Pictures in descriptions are fetched by the panel from wherever the author put them, so the browser of your users never asks a stranger.
 Answers are kept for minutes to hours, and the panel keeps to fewer questions than the sources allow.
 
-A resource pack is not stored on the server. Its address is written into `server.properties`, so the game of every player loads it from Modrinth.
+Which mods only players need is told by their makers on Modrinth. Some tell it wrong, so the panel also fetches the list [Bad Mod Tags](https://github.com/pyrohost/bad-mod-tags) (MIT licence)
+once a day from `pyrohost.github.io`. When it cannot be reached, everything works without it.
+
+A single resource pack is not stored on the server. Its address is written into `server.properties`, so the game of every player loads it from Modrinth. Resource packs that were put together lie
+in the storage of the panel, and the games of the players fetch them there without signing in, by an address nobody can guess. So the address of the panel has to be reachable for players.
 
 ## What it cannot do
 
@@ -217,6 +250,11 @@ A resource pack is not stored on the server. Its address is written into `server
 - SpigotMC names no checksums and only rough versions; the page says so. Paid projects are links.
 - CurseForge was built after its documentation and tested with pretended answers only, not with a real key.
 - Files that a maker on CurseForge does not let others hand out are listed with links. You put them there yourself.
+- FTB packs are not offered: their service answers without a key, but its makers want to be asked for permission first, and there are no published terms that give it.
+- Hytale is not offered: its mods are only handed out through CurseForge, and nothing could be tried without a key and a server of the game.
+- Plugins for PocketMine and PowerNukkitX are not offered: the first have only an archive without a search left, the second no working service.
+- Data packs are not joined, because the game itself loads several side by side.
+- A resource pack that was put together keeps the versions it was made from until you put it together again.
 - Settings that a plugin wrote itself are not touched, also not when you take a change back.
 - Thunderstore packages that bring more than plugins have to be installed by hand.
 - The panel's own activity page shows its sentences only in English. For any other language it needs the extension [Languages](https://github.com/byteprinthq/languages); the pages of this extension do not.

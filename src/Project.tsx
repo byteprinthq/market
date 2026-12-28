@@ -1,10 +1,11 @@
-import { NamedIcon, Switch } from '@pterodactyl/sdk';
+import { Button, NamedIcon, Switch } from '@pterodactyl/sdk';
 import { useState } from 'react';
 import { useAsk, usePlace, type Need, type Project as About, type Rich, type Start, type Version } from './api';
 import { Channel, choice, Kinds, tagName } from './Browse';
 import { Inside } from './Pack';
 import { Back } from './Page';
-import { Install } from './Plan';
+import { Collect } from './basket';
+import { Install, PlanDialog } from './Plan';
 import { Dot, Nothing, Out, Picture, Problem, Segments, Shot, Text, useFormat, Waiting } from './parts';
 import { useWords } from './words';
 
@@ -15,6 +16,7 @@ export default function Project({ start }: { start: Start }) {
     const { type, source } = choice(start, place);
     const from = { source, type, id: place.project };
     const [view, setView] = useState<'about' | 'versions' | 'inside'>('about');
+    const [to, setTo] = useState<string | null>(null);
     const pack = type === 'modpack';
     const about = useAsk<About>('/project', from, { stale: 600_000 });
     const fitting = useAsk<{ versions: Version[] }>('/versions', { ...from, fitting: pack ? 0 : 1 }, { stale: 300_000 });
@@ -58,11 +60,32 @@ export default function Project({ start }: { start: Start }) {
                         </span>
                     )}
                     {may && best && !best.away && best.number !== one.here && <Install one={{ source, project: one.id, type }} name={one.title} words={one.here === null ? undefined : t('update')} disabled={over} />}
+                    {may && best && !best.away && one.here === null && <Collect one={{ source, project: one.id, type }} name={one.title} />}
                     {may && over && <span className='market-over'>{t('over_size', { mb: start.up_to })}</span>}
                     {best?.away && <Out href={best.away}>{t('get_there')}</Out>}
                 </div>
             </header>
             <Kinds start={start} type={type} />
+            {one.players && (
+                <p className='market-hint'>
+                    <Dot tone='busy' /> {t('only.title')}. {t('only.text')}
+                </p>
+            )}
+            {type === 'mod' && !start.setup.loads.includes('mod') && start.setup.game && start.can.packs && one.here === null && ['fabric', 'quilt', 'forge', 'neoforge'].some((loader) => one.loaders?.includes(loader)) && (
+                <div className='market-bar'>
+                    <p>{t('move.offer')}</p>
+                    <div className='market-bar-acts'>
+                        {['fabric', 'quilt', 'forge', 'neoforge']
+                            .filter((loader) => one.loaders?.includes(loader))
+                            .map((loader) => (
+                                <Button key={loader} size='small' isSecondary onClick={() => setTo(loader)}>
+                                    {t('move.with', { software: start.software[loader] ?? loader })}
+                                </Button>
+                            ))}
+                    </div>
+                    {to && <PlanDialog wanted={[{ source, project: one.id, type }]} to={to} onClose={() => setTo(null)} />}
+                </div>
+            )}
             {start.setup.loads.includes(type) && !pack && fitting.data && fitting.data.versions.length === 0 && (
                 <p className='market-hit-fit'>
                     <Dot tone='busy' /> {t('nothing_fits', { name: [start.setup.label, start.setup.game].filter(Boolean).join(' ') })}

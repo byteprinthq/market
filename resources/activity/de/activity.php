@@ -20,5 +20,7 @@ return [
         'addons' => 'Add-ons mit Market installiert: :names',
         'addon-set' => 'Add-ons der Welt :names mit Market geändert',
         'addon-remove' => 'Add-ons mit Market entfernt: :names',
+        'stack' => 'Ressourcenpakete mit Market zusammengefügt: :names',
+        'fell' => 'Market hat eine Änderung von selbst zurückgenommen, weil der Server damit nicht startete: :names',
     ],
 ];

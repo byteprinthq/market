@@ -26,7 +26,7 @@ export interface Setup {
 export interface Start {
     setup: Setup;
     sources: { id: string; name: string; types: Kind[]; sorts: string[] }[];
-    can: { install: boolean; manage: boolean; packs: boolean; backup: boolean };
+    can: { install: boolean; manage: boolean; packs: boolean; backup: boolean; restart: boolean };
     /** Is there a tab for crossplay? */
     crossplay: boolean;
     change: string | null;
@@ -72,6 +72,9 @@ export interface Hit {
     fits: Fits;
 }
 export interface Project extends Omit<Hit, 'fits'> {
+    loaders?: string[];
+    /** Only of use on the player's computer. */
+    players?: boolean;
     body: Rich[];
     licence: { name: string; link: string | null };
     links: Record<string, string>;
@@ -103,6 +106,8 @@ export interface Wanted {
     project: string;
     version?: string | null;
     type: Kind;
+    /** The same version once more, over what is there. */
+    again?: boolean;
 }
 export interface Plan {
     items: (Wanted & {
@@ -120,8 +125,12 @@ export interface Plan {
     })[];
     offers: (Wanted & { title: string; text: string; icon: string | null; for: string })[];
     remarks: { code: string; values: Record<string, string>; link: string | null }[];
+    /** Mods only players need. They are left out unless they are kept. */
+    only: { key: string; title: string }[];
     size: number;
     key: string;
+    /** Other software comes first. */
+    move: Move | null;
 }
 export interface HereFile {
     path: string;
@@ -135,7 +144,7 @@ export interface HereFile {
     settings: string | null;
     read: boolean;
     about: { name: string; version: string; text: string } | null;
-    origin: { source: string; project: string; number: string; title: string; icon: string | null; link: string | null } | null;
+    origin: { source: string; project: string; version: string; number: string; title: string; icon: string | null; link: string | null } | null;
 }
 export interface Installed {
     /** Newer versions by path, when they were known without asking. */
@@ -161,6 +170,8 @@ export interface Review {
     size: number;
     skipped: number;
     skipped_names: string[];
+    /** Mods only players need, left out unless they are kept. */
+    only?: { sum: string; name: string }[];
     contents: { title: string; link: string | null }[];
     byhand: { name: string; link: string }[];
     replaced: number;
@@ -301,9 +312,10 @@ export interface AddonFound {
 }
 export interface Change {
     id: string;
-    kind: 'install' | 'update' | 'remove' | 'switch' | 'pack' | 'unpack' | 'crossplay' | 'uncross' | 'addons' | 'addon_set' | 'addon_remove';
+    kind: 'install' | 'update' | 'remove' | 'switch' | 'pack' | 'unpack' | 'crossplay' | 'uncross' | 'addons' | 'addon_set' | 'addon_remove' | 'stack';
     status: 'reading' | 'review' | 'waiting' | 'running' | 'done' | 'failed' | 'undoing' | 'undone';
-    about: { title: string; names: string[]; icon?: string | null; on?: boolean; older?: boolean; review?: Review; source?: string; project?: string; version?: string; note?: 'eula' | 'slow' | 'silent' | 'port'; renew?: boolean };
+    about: { title: string; names: string[]; icon?: string | null; on?: boolean; older?: boolean; review?: Review; source?: string; project?: string; version?: string; note?: 'eula' | 'slow' | 'silent' | 'port'; renew?: boolean; /** It took itself back. */ fell?: boolean; /** Stopped by a person. */ stopped?: boolean; /** Why it did not take itself back. */ stays?: 'person' | 'settings' | 'files' | 'up' | null; /** What the console said. */ said?: string[] };
+    cancel: boolean;
     /** Does the server stop for it, and for the way back? */
     whole: boolean;
     /** What a pack is at right now. */
@@ -466,6 +478,8 @@ export interface Place {
     game?: string;
     loader?: string;
     all?: boolean;
+    /** Mods only players need are listed as well. */
+    both?: boolean;
     page?: number;
     project?: string;
 }
@@ -486,6 +500,7 @@ export function usePlace(): [Place, (next: Place, replace?: boolean) => void] {
         game: text('game'),
         loader: text('loader'),
         all: text('all') === 'true' || undefined,
+        both: text('both') === 'true' || undefined,
         page: Number(text('page')) || undefined,
         project: text('project'),
     };
